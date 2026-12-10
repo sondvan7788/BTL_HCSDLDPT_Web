@@ -1,67 +1,262 @@
 # -*- coding: utf-8 -*-
 """
-feature_extractor.py
-====================
-Module trích xuất đặc trưng âm thanh độc lập (Hỗ trợ Online & Offline)
-Dùng để trích xuất 2 bộ đặc trưng (29 chiều âm học & 192 chiều ECAPA-TDNN)
-cho bất kỳ file âm thanh nào được đưa vào hệ thống (Query-by-Example).
+Trích xuất đặc trưng âm thanh cho truy vấn trực tuyến.
+
+Phần 29D tương thích với thuật toán NumPy/YIN trong TrichXuat_3.py;
+embedding ECAPA-TDNN được giữ nguyên để tương thích với cơ sở dữ liệu.
 """
-import os
-import sys
 from pathlib import Path
-import numpy as np
+
 import librosa
+import numpy as np
 import torch
 import torch.nn.functional as F
 
-# Cấu hình tham số trích xuất âm học (chuẩn đồng bộ với toàn hệ thống)
 SR = 16000
+TARGET_RMS = 0.1
 N_FFT = 512
-FRAME_LEN = 400       # 25 ms
-HOP = 160             # 10 ms
+FRAME_LEN = 400
+HOP = 160
 N_MELS = 40
 N_MFCC = 12
 USE_PREEMPHASIS = True
 PREEMPH = 0.97
 F0_MIN, F0_MAX = 75.0, 500.0
 YIN_FRAME = 1024
+YIN_THRESHOLD = 0.15
 ROLLOFF_PCT = 0.85
 
 FEATURE_NAMES = (
     [f"mfcc_mean_{i}" for i in range(1, N_MFCC + 1)]
     + [f"mfcc_std_{i}" for i in range(1, N_MFCC + 1)]
-    + ["pitch_f0_mean", "pitch_f0_std", "spectral_centroid_mean",
-       "spectral_rolloff_mean", "zero_crossing_rate_mean"]
+    + [
+        "pitch_f0_mean",
+        "pitch_f0_std",
+        "spectral_centroid_mean",
+        "spectral_rolloff_mean",
+        "zero_crossing_rate_mean",
+    ]
 )
+
+
+def frame_signal(y, frame_length, hop_length, center=True, pad_mode="constant"):
+    y = np.asarray(y, dtype=np.float64)
+    if center:
+        left = frame_length // 2
+        right = frame_length // 2
+        if pad_mode == "reflect" and len(y) > 1:
+            y = np.pad(y, (left, right), mode="reflect")
+        elif pad_mode == "edge":
+            y = np.pad(y, (left, right), mode="edge")
+        else:
+            y = np.pad(y, (left, right), mode="constant")
+
+    if len(y) < frame_length:
+        y = np.pad(y, (0, frame_length - len(y)))
+
+    n_frames = 1 + (len(y) - frame_length) // hop_length
+    shape = (n_frames, frame_length)
+    strides = (y.strides[0] * hop_length, y.strides[0])
+    return np.lib.stride_tricks.as_strided(
+        y, shape=shape, strides=strides, writeable=False
+    ).copy()
+
+
+def hamming_window(length):
+    n = np.arange(length, dtype=np.float64)
+    return 0.54 - 0.46 * np.cos(2.0 * np.pi * n / max(1, length - 1))
+
+
+def stft_magnitude(y, n_fft=N_FFT, frame_length=FRAME_LEN, hop_length=HOP):
+    frames = frame_signal(y, n_fft, hop_length, center=True, pad_mode="constant")
+    win = hamming_window(frame_length)
+    window = np.zeros(n_fft, dtype=np.float64)
+    start = (n_fft - frame_length) // 2
+    window[start:start + frame_length] = win
+    return np.abs(np.fft.rfft(frames * window[None, :], n=n_fft, axis=1))
+
+
+def hz_to_mel_htk(hz):
+    return 2595.0 * np.log10(1.0 + np.asarray(hz) / 700.0)
+
+
+def mel_to_hz_htk(mel):
+    return 700.0 * (10.0 ** (np.asarray(mel) / 2595.0) - 1.0)
+
+
+def mel_filterbank(sr=SR, n_fft=N_FFT, n_mels=N_MELS):
+    f_min, f_max = 0.0, sr / 2.0
+    mel_points = np.linspace(
+        hz_to_mel_htk(f_min), hz_to_mel_htk(f_max), n_mels + 2
+    )
+    hz_points = mel_to_hz_htk(mel_points)
+    fft_freqs = np.linspace(0.0, sr / 2.0, n_fft // 2 + 1)
+
+    filters = np.zeros((n_mels, len(fft_freqs)), dtype=np.float64)
+    for m in range(n_mels):
+        left, center, right = hz_points[m:m + 3]
+        rising = (
+            (fft_freqs - left) / (center - left)
+            if center > left
+            else np.zeros_like(fft_freqs)
+        )
+        falling = (
+            (right - fft_freqs) / (right - center)
+            if right > center
+            else np.zeros_like(fft_freqs)
+        )
+        filters[m] = np.maximum(0.0, np.minimum(rising, falling))
+        filters[m] *= 2.0 / max(right - left, 1e-12)
+    return filters
+
+
+def dct_type_2_ortho(x, n_coeffs):
+    x = np.asarray(x, dtype=np.float64)
+    n = x.shape[-1]
+    k = np.arange(n_coeffs, dtype=np.float64)[:, None]
+    i = np.arange(n, dtype=np.float64)[None, :]
+    basis = np.cos(np.pi / n * (i + 0.5) * k)
+    basis[0] *= np.sqrt(1.0 / n)
+    if n_coeffs > 1:
+        basis[1:] *= np.sqrt(2.0 / n)
+    return np.matmul(x, basis.T)
+
+
+def power_to_db(power, amin=1e-10, top_db=80.0):
+    db = 10.0 * np.log10(np.maximum(amin, power))
+    if top_db is not None and db.size:
+        db = np.maximum(db, np.max(db) - top_db)
+    return db
+
+
+def pre_emphasis(y, coef=PREEMPH):
+    y = np.asarray(y, dtype=np.float64)
+    if len(y) < 2:
+        return y.copy()
+    return np.concatenate(([y[0]], y[1:] - coef * y[:-1]))
+
+
+def extract_mfcc(y):
+    x = pre_emphasis(y) if USE_PREEMPHASIS else np.asarray(y, dtype=np.float64)
+    frames = frame_signal(x, N_FFT, HOP, center=True, pad_mode="constant")
+    win = hamming_window(FRAME_LEN)
+    window = np.zeros(N_FFT, dtype=np.float64)
+    start = (N_FFT - FRAME_LEN) // 2
+    window[start:start + FRAME_LEN] = win
+
+    spectrum = np.fft.rfft(frames * window[None, :], n=N_FFT, axis=1)
+    power = np.abs(spectrum) ** 2
+    mel_energy = np.matmul(power, mel_filterbank().T)
+    log_mel = power_to_db(mel_energy)
+    coeffs = dct_type_2_ortho(log_mel, N_MFCC + 1)
+    return coeffs[:, 1:N_MFCC + 1].T
+
+
+def yin_frame_f0(frame, sr=SR, fmin=F0_MIN, fmax=F0_MAX,
+                 threshold=YIN_THRESHOLD):
+    frame = np.asarray(frame, dtype=np.float64)
+    frame = frame - np.mean(frame)
+    if np.max(np.abs(frame)) < 1e-7:
+        return np.nan
+
+    min_tau = max(2, int(np.floor(sr / fmax)))
+    max_tau = min(len(frame) - 2, int(np.ceil(sr / fmin)))
+    if max_tau <= min_tau:
+        return np.nan
+
+    diff = np.zeros(max_tau + 1, dtype=np.float64)
+    for tau in range(1, max_tau + 1):
+        delta = frame[:-tau] - frame[tau:]
+        diff[tau] = np.dot(delta, delta)
+
+    cmnd = np.ones(max_tau + 1, dtype=np.float64)
+    running = 0.0
+    for tau in range(1, max_tau + 1):
+        running += diff[tau]
+        cmnd[tau] = diff[tau] * tau / running if running > 0 else 1.0
+
+    candidates = np.where(cmnd[min_tau:max_tau + 1] < threshold)[0]
+    if candidates.size:
+        tau = int(candidates[0] + min_tau)
+        while tau + 1 <= max_tau and cmnd[tau + 1] < cmnd[tau]:
+            tau += 1
+    else:
+        tau = int(np.argmin(cmnd[min_tau:max_tau + 1]) + min_tau)
+        if cmnd[tau] > 0.35:
+            return np.nan
+
+    if 1 <= tau < max_tau:
+        a, b, c = cmnd[tau - 1], cmnd[tau], cmnd[tau + 1]
+        denom = a - 2.0 * b + c
+        tau_refined = (
+            tau + 0.5 * (a - c) / denom
+            if abs(denom) > 1e-12
+            else float(tau)
+        )
+    else:
+        tau_refined = float(tau)
+
+    if tau_refined <= 0:
+        return np.nan
+    f0 = sr / tau_refined
+    return float(f0) if fmin <= f0 <= fmax else np.nan
+
+
+def extract_f0(y):
+    frames = frame_signal(y, YIN_FRAME, HOP, center=True, pad_mode="reflect")
+    values = np.array([yin_frame_f0(frame) for frame in frames], dtype=np.float64)
+    return values, np.isfinite(values)
+
+
+def extract_spectral_features(y):
+    mag = stft_magnitude(y)
+    freqs = np.linspace(0.0, SR / 2.0, mag.shape[1])
+
+    mag_sum = np.sum(mag, axis=1)
+    centroid = np.divide(
+        np.sum(mag * freqs[None, :], axis=1),
+        mag_sum,
+        out=np.zeros_like(mag_sum),
+        where=mag_sum > 1e-12,
+    )
+
+    cumulative = np.cumsum(mag, axis=1)
+    thresholds = ROLLOFF_PCT * mag_sum
+    rolloff = np.zeros(len(mag), dtype=np.float64)
+    for i in range(len(mag)):
+        if mag_sum[i] > 1e-12:
+            idx = int(np.searchsorted(cumulative[i], thresholds[i], side="left"))
+            rolloff[i] = freqs[min(idx, len(freqs) - 1)]
+
+    z_frames = frame_signal(y, FRAME_LEN, HOP, center=True, pad_mode="edge")
+    signs = np.sign(z_frames)
+    crossings = np.sum(signs[:, 1:] != signs[:, :-1], axis=1)
+    zcr = crossings / FRAME_LEN
+    return float(np.mean(centroid)), float(np.mean(rolloff)), float(np.mean(zcr))
+
 
 class FeatureExtractor:
     def __init__(self, ecapa_model_dir=None, device="cpu"):
         self.device = device
         self.ecapa_model = None
-        
-        # Xác định đường dẫn thư mục checkpoint ECAPA-TDNN
+
         current_dir = Path(__file__).resolve().parent
         web_root = current_dir.parent
         project_root = web_root.parent
-        
         if ecapa_model_dir is None:
             candidates = [
                 web_root / "pretrained_models" / "spkrec-ecapa-voxceleb",
                 project_root / "pretrained_models" / "spkrec-ecapa-voxceleb",
-                Path("pretrained_models/spkrec-ecapa-voxceleb")
+                Path("pretrained_models/spkrec-ecapa-voxceleb"),
             ]
-            for c in candidates:
-                if (c / "embedding_model.ckpt").exists():
-                    self.ecapa_model_dir = c
-                    break
-            else:
-                # Nếu chưa có sẵn checkpoint local, SpeechBrain sẽ tự tải về thư mục này
-                self.ecapa_model_dir = web_root / "pretrained_models" / "spkrec-ecapa-voxceleb"
+            self.ecapa_model_dir = next(
+                (path for path in candidates if (path / "embedding_model.ckpt").exists()),
+                web_root / "pretrained_models" / "spkrec-ecapa-voxceleb",
+            )
         else:
             self.ecapa_model_dir = Path(ecapa_model_dir)
 
     def _init_ecapa_model(self):
-        """Khởi tạo và nạp mô hình ECAPA-TDNN vào bộ nhớ (chỉ nạp 1 lần duy nhất)."""
         if self.ecapa_model is not None:
             return
 
@@ -70,114 +265,88 @@ class FeatureExtractor:
         except ImportError:
             from speechbrain.pretrained import EncoderClassifier
 
-        savedir_str = str(self.ecapa_model_dir).replace("\\", "/")
-        kwargs = dict(
-            source="speechbrain/spkrec-ecapa-voxceleb",
-            savedir=savedir_str,
-            run_opts={"device": self.device},
-        )
+        kwargs = {
+            "source": "speechbrain/spkrec-ecapa-voxceleb",
+            "savedir": str(self.ecapa_model_dir).replace("\\", "/"),
+            "run_opts": {"device": self.device},
+        }
         try:
             from speechbrain.utils.fetching import LocalStrategy
-            self.ecapa_model = EncoderClassifier.from_hparams(local_strategy=LocalStrategy.COPY, **kwargs)
+            self.ecapa_model = EncoderClassifier.from_hparams(
+                local_strategy=LocalStrategy.COPY, **kwargs
+            )
         except (ImportError, TypeError):
             self.ecapa_model = EncoderClassifier.from_hparams(**kwargs)
 
     def load_audio(self, audio_path, peak_norm=False):
-        """Đọc và chuẩn hóa âm thanh về 16kHz Mono."""
+        """Decode to mono/16 kHz and match ChuanHoa.py's RMS normalization."""
         y, _ = librosa.load(str(audio_path), sr=SR, mono=True)
+        if y.size == 0:
+            raise ValueError(f"File âm thanh rỗng hoặc không giải mã được: {audio_path}")
+
+        rms = np.sqrt(np.mean(y ** 2))
+        if rms > 0:
+            y = y * (TARGET_RMS / rms)
+
         if peak_norm:
-            p = np.max(np.abs(y))
-            if p > 0:
-                y = y / p
-        return y
+            peak = np.max(np.abs(y))
+            if peak > 0:
+                y = y / peak
+        return y.astype(np.float32, copy=False)
 
     def extract_29d(self, y, default_f0_mean=197.6, default_f0_std=25.0):
-        """
-        Trích xuất 29 chiều đặc trưng âm học vật lý từ tín hiệu âm thanh 16kHz.
-        """
-        # 1. MFCCs: 12 hệ số mean + 12 hệ số std (bỏ c0)
-        y_mfcc = librosa.effects.preemphasis(y, coef=PREEMPH) if USE_PREEMPHASIS else y
-        mfcc = librosa.feature.mfcc(
-            y=y_mfcc, sr=SR, n_mfcc=N_MFCC + 1, n_fft=N_FFT, hop_length=HOP,
-            win_length=FRAME_LEN, window="hamming", n_mels=N_MELS, htk=True,
-        )[1:N_MFCC + 1]
-        mfcc_mean = mfcc.mean(axis=1)
-        mfcc_std = mfcc.std(axis=1)
+        mfcc = extract_mfcc(y)
+        mfcc_mean = np.mean(mfcc, axis=1)
+        mfcc_std = np.std(mfcc, axis=1)
 
-        # 2. F0 bằng pYIN
-        f0, voiced_flag, _ = librosa.pyin(
-            y, fmin=F0_MIN, fmax=F0_MAX, sr=SR, frame_length=YIN_FRAME, hop_length=HOP,
-        )
-        voiced = voiced_flag & ~np.isnan(f0)
-        if voiced.any():
-            f0_mean, f0_std = float(f0[voiced].mean()), float(f0[voiced].std())
+        f0, voiced = extract_f0(y)
+        if np.any(voiced):
+            f0_mean = float(np.mean(f0[voiced]))
+            f0_std = float(np.std(f0[voiced]))
         else:
-            # Khung vô thanh hoàn toàn: dùng giá trị mặc định của CSDL
             f0_mean, f0_std = default_f0_mean, default_f0_std
 
-        # 3. Spectral Centroid, Rolloff, ZCR
-        centroid = librosa.feature.spectral_centroid(
-            y=y, sr=SR, n_fft=N_FFT, hop_length=HOP, win_length=FRAME_LEN, window="hamming")[0]
-        rolloff = librosa.feature.spectral_rolloff(
-            y=y, sr=SR, n_fft=N_FFT, hop_length=HOP, win_length=FRAME_LEN, window="hamming",
-            roll_percent=ROLLOFF_PCT)[0]
-        zcr = librosa.feature.zero_crossing_rate(
-            y, frame_length=FRAME_LEN, hop_length=HOP)[0]
-
+        centroid, rolloff, zcr = extract_spectral_features(y)
         vec_29d = np.concatenate([
-            mfcc_mean, mfcc_std,
-            [f0_mean, f0_std, centroid.mean(), rolloff.mean(), zcr.mean()],
+            mfcc_mean,
+            mfcc_std,
+            [f0_mean, f0_std, centroid, rolloff, zcr],
         ]).astype(np.float32)
+        if vec_29d.shape != (29,):
+            raise RuntimeError(f"Vector 29D sai kích thước: {vec_29d.shape}")
 
-        meta = {
+        return vec_29d, {
             "duration_s": float(len(y) / SR),
-            "voiced_pct": float(100.0 * float(voiced.mean())),
+            "voiced_pct": 100.0 * float(np.mean(voiced)) if len(voiced) else 0.0,
             "sample_rate": SR,
             "f0_mean": f0_mean,
-            "spectral_centroid": float(centroid.mean())
+            "spectral_centroid": centroid,
         }
-        return vec_29d, meta
 
     def extract_ecapa(self, y):
-        """
-        Trích xuất vector nhúng sinh trắc học sâu 192 chiều từ ECAPA-TDNN, chuẩn hóa L2.
-        """
         self._init_ecapa_model()
         with torch.no_grad():
-            sig = torch.from_numpy(y).float().unsqueeze(0)
+            signal = torch.from_numpy(y).float().unsqueeze(0)
             if self.device != "cpu":
-                sig = sig.to(self.device)
-            e = self.ecapa_model.encode_batch(sig).squeeze()
-            e = F.normalize(e, p=2, dim=-1) # Chuẩn hóa L2 về siêu mặt cầu đơn vị
-            return e.cpu().numpy().astype(np.float32)
+                signal = signal.to(self.device)
+            embedding = self.ecapa_model.encode_batch(signal).squeeze()
+            embedding = F.normalize(embedding, p=2, dim=-1)
+            return embedding.cpu().numpy().astype(np.float32)
 
     def extract_file(self, audio_path, scaler_mu=None, scaler_sigma=None, peak_norm=False):
-        """
-        Pipeline trích xuất toàn diện cho 1 file audio:
-        - Đọc audio 16kHz
-        - Trích xuất 29 chiều thô
-        - Tính 29 chiều Z-score (nếu có mu, sigma)
-        - Trích xuất 192 chiều ECAPA-TDNN
-        """
         y = self.load_audio(audio_path, peak_norm=peak_norm)
-        
-        # Trích xuất 29D thô
         raw_29d, meta = self.extract_29d(y)
 
-        # Tính Z-score 29D
         z_29d = None
         if scaler_mu is not None and scaler_sigma is not None:
-            # Tránh chia cho 0
             safe_sigma = np.where(scaler_sigma == 0, 1.0, scaler_sigma)
             z_29d = ((raw_29d - scaler_mu) / safe_sigma).astype(np.float32)
 
-        # Trích xuất 192D ECAPA-TDNN
         emb_192d = self.extract_ecapa(y)
-
         return {
             "metadata": meta,
             "raw_29d": raw_29d,
             "z_29d": z_29d,
             "emb_192d": emb_192d,
-            "audio_signal": y
+            "audio_signal": y,
         }
