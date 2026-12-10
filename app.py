@@ -9,12 +9,16 @@ Cung cấp REST API cho hệ thống tìm kiếm giọng nói phụ nữ:
 - Thống kê phân tích CSDL PostgreSQL
 """
 import os
+import re
+import shutil
 import sys
 import time
 import uuid
 import json
 import argparse
 from pathlib import Path
+import numpy as np
+import soundfile as sf
 from flask import Flask, render_template, request, jsonify, send_from_directory
 from flask_cors import CORS
 
@@ -30,6 +34,8 @@ from services.search_engine import VoiceSearchEngine
 # Cấu hình thư mục lưu file tạm người dùng upload
 UPLOAD_DIR = CURRENT_DIR / "uploads"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+STAGING_DIR = UPLOAD_DIR / "staging"
+STAGING_DIR.mkdir(parents=True, exist_ok=True)
 
 # ==============================================================================
 # CẤU HÌNH ĐƯỜNG DẪN 1,000 FILE ÂM THANH (LINH HOẠT TRÊN MỌI MÁY TÍNH)
@@ -158,6 +164,181 @@ def stream_dataset_audio(filename):
 def stream_upload_audio(filename):
     """Phát file âm thanh do người dùng vừa tải lên."""
     return send_from_directory(str(UPLOAD_DIR), filename)
+
+
+@app.route("/api/audio/staging/<filename>", methods=["GET"])
+def stream_staging_audio(filename):
+    """Phát file âm thanh đã chuẩn hóa đang chờ người dùng xác nhận."""
+    return send_from_directory(str(STAGING_DIR), filename, mimetype="audio/wav")
+
+
+def _sanitize_wav_filename(raw_name):
+    """Chuẩn hóa tên file đầu ra thành tên .wav an toàn."""
+    base = Path(raw_name or "").name
+    stem = Path(base).stem
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", stem).strip("._-")
+    if not stem:
+        stem = f"voice_{uuid.uuid4().hex[:8]}"
+    return f"{stem}.wav"
+
+
+def _is_valid_staging_id(staging_id):
+    return bool(re.fullmatch(r"[a-f0-9]{12,32}", staging_id or ""))
+
+
+def _cleanup_staging(staging_id):
+    if not _is_valid_staging_id(staging_id):
+        return
+    for suffix in (".wav", ".npz"):
+        p = STAGING_DIR / f"{staging_id}{suffix}"
+        if p.exists():
+            p.unlink()
+
+
+@app.route("/api/database/prepare_add", methods=["POST"])
+def prepare_add_audio():
+    """
+    Bước 1 (Thêm vào CSDL): Chuẩn hóa 16 kHz mono RMS và trích xuất 29D + 192D để xem trước.
+    """
+    temp_raw_path = None
+    try:
+        if "file" not in request.files or request.files["file"].filename == "":
+            return jsonify({"success": False, "error": "Vui lòng chọn tệp âm thanh (.wav, .mp3)!"}), 400
+
+        audio_file = request.files["file"]
+        requested_name = request.form.get("file_name", "").strip() or audio_file.filename
+        suggested_name = _sanitize_wav_filename(requested_name)
+
+        staging_id = uuid.uuid4().hex[:16]
+        ext = Path(audio_file.filename).suffix or ".wav"
+        temp_raw_path = STAGING_DIR / f"raw_{staging_id}{ext}"
+        audio_file.save(str(temp_raw_path))
+
+        t0 = time.time()
+        extract_res = search_engine.extractor.extract_file(
+            audio_path=temp_raw_path,
+            scaler_mu=search_engine.mu,
+            scaler_sigma=search_engine.sigma,
+        )
+        elapsed_ms = round((time.time() - t0) * 1000, 2)
+
+        audio_clean = extract_res["audio_signal"]
+        staged_wav_path = STAGING_DIR / f"{staging_id}.wav"
+        sf.write(str(staged_wav_path), audio_clean, 16000, subtype="PCM_16")
+
+        meta = extract_res["metadata"]
+        raw_29d = extract_res["raw_29d"]
+        z_29d = extract_res["z_29d"]
+        emb_192d = extract_res["emb_192d"]
+
+        np.savez(
+            STAGING_DIR / f"{staging_id}.npz",
+            raw_29d=raw_29d,
+            z_29d=z_29d,
+            emb_192d=emb_192d,
+            duration_s=np.float32(meta["duration_s"]),
+            voiced_pct=np.float32(meta["voiced_pct"]),
+            sample_rate=np.int32(meta.get("sample_rate", 16000)),
+            f0_mean=np.float32(meta["f0_mean"]),
+            spectral_centroid=np.float32(meta["spectral_centroid"]),
+        )
+
+        return jsonify({
+            "success": True,
+            "data": {
+                "staging_id": staging_id,
+                "suggested_file_name": suggested_name,
+                "already_exists": db_manager.file_exists(suggested_name),
+                "preview_audio_url": f"/api/audio/staging/{staging_id}.wav",
+                "processing_ms": elapsed_ms,
+                "metadata": {
+                    "duration_s": round(float(meta["duration_s"]), 2),
+                    "voiced_pct": round(float(meta["voiced_pct"]), 2),
+                    "sample_rate": int(meta.get("sample_rate", 16000)),
+                    "channels": 1,
+                    "f0_mean": round(float(meta["f0_mean"]), 2),
+                    "spectral_centroid": round(float(meta["spectral_centroid"]), 1),
+                },
+                "feature_names": search_engine.feature_names,
+                "raw_29d": [round(float(v), 4) for v in raw_29d],
+                "z_29d": [round(float(v), 4) for v in z_29d],
+                "emb_192d_preview": [round(float(v), 4) for v in emb_192d[:10]],
+                "emb_192d_norm": round(float(np.linalg.norm(emb_192d)), 4),
+            },
+        })
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+    finally:
+        if temp_raw_path and temp_raw_path.exists():
+            temp_raw_path.unlink()
+
+
+@app.route("/api/database/confirm_add", methods=["POST"])
+def confirm_add_audio():
+    """
+    Bước 2 (Thêm vào CSDL): Lưu file .wav đã chuẩn hóa vào kho và ghi bản ghi vào PostgreSQL.
+    """
+    try:
+        body = request.get_json(silent=True) or {}
+        staging_id = str(body.get("staging_id", "")).strip()
+        if not _is_valid_staging_id(staging_id):
+            return jsonify({"success": False, "error": "Mã phiên chuẩn hóa không hợp lệ."}), 400
+
+        staged_wav = STAGING_DIR / f"{staging_id}.wav"
+        staged_npz = STAGING_DIR / f"{staging_id}.npz"
+        if not staged_wav.exists() or not staged_npz.exists():
+            return jsonify({"success": False, "error": "Dữ liệu chờ xác nhận không tồn tại hoặc đã hết hạn."}), 404
+
+        target_name = _sanitize_wav_filename(body.get("file_name", ""))
+        if db_manager.file_exists(target_name):
+            return jsonify({
+                "success": False,
+                "error": f"Tên file '{target_name}' đã tồn tại trong CSDL. Vui lòng đổi tên khác.",
+            }), 409
+
+        with np.load(staged_npz) as npz:
+            raw_29d = npz["raw_29d"]
+            z_29d = npz["z_29d"]
+            emb_192d = npz["emb_192d"]
+            metadata = {
+                "duration_s": float(npz["duration_s"]),
+                "voiced_pct": float(npz["voiced_pct"]),
+                "sample_rate": int(npz["sample_rate"]),
+            }
+
+        AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+        dest_wav = AUDIO_DIR / target_name
+        shutil.move(str(staged_wav), str(dest_wav))
+
+        rel_path = f"{AUDIO_DIR.name}/{target_name}"
+        inserted = db_manager.insert_audio_record(
+            file_name=target_name,
+            file_path=rel_path,
+            metadata=metadata,
+            raw_29d=raw_29d,
+            z_29d=z_29d,
+            emb_192d=emb_192d,
+            feature_names=search_engine.feature_names,
+        )
+        _cleanup_staging(staging_id)
+
+        return jsonify({
+            "success": True,
+            "data": {
+                **inserted,
+                "audio_url": f"/api/audio/{target_name}",
+            },
+        }), 201
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
+@app.route("/api/database/cancel_add", methods=["POST"])
+def cancel_add_audio():
+    """Hủy phiên chuẩn hóa đang chờ xác nhận và dọn file tạm."""
+    body = request.get_json(silent=True) or {}
+    _cleanup_staging(str(body.get("staging_id", "")).strip())
+    return jsonify({"success": True})
 
 @app.route("/api/database/list", methods=["GET"])
 def list_database():

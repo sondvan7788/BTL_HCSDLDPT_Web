@@ -59,6 +59,10 @@
                 <i class="fa-solid fa-chart-pie"></i>
                 <span>Thống kê & Phân tích</span>
             </button>
+            <button id="tab-btn-ingest" onclick="switchTab('ingest')" class="py-3 px-2 border-b-2 border-transparent text-slate-400 hover:text-slate-200 font-medium text-sm flex items-center space-x-2 transition-all">
+                <i class="fa-solid fa-file-circle-plus"></i>
+                <span>Thêm file âm thanh</span>
+            </button>
         </div>
     </div>
 
@@ -356,6 +360,172 @@
                 </div>
             </div>
 
+        </section>
+
+        <!-- ==================================================================== -->
+        <!-- TAB 4: THÊM FILE ÂM THANH VÀO CSDL (CHUẨN HÓA -> TRÍCH XUẤT -> XÁC NHẬN) -->
+        <!-- ==================================================================== -->
+        <section id="tab-ingest" class="hidden space-y-6">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <!-- Cột trái: Tải file & Chuẩn hóa -->
+                <div class="lg:col-span-5 space-y-5">
+                    <div class="glass-card rounded-2xl p-5 border border-slate-800 space-y-4">
+                        <div class="flex items-center justify-between">
+                            <h2 class="text-sm font-bold text-white uppercase tracking-wider flex items-center space-x-2">
+                                <i class="fa-solid fa-cloud-arrow-up text-emerald-400"></i>
+                                <span>1. Chọn file âm thanh mới</span>
+                            </h2>
+                            <span class="text-[11px] bg-slate-800 text-slate-300 px-2 py-0.5 rounded">16 kHz • Mono • RMS 0.1</span>
+                        </div>
+
+                        <div id="ingest-drop-zone" class="border-2 border-dashed border-slate-700 hover:border-emerald-500/80 rounded-xl p-6 text-center cursor-pointer transition-all bg-slate-900/40 group">
+                            <input type="file" id="ingest-input-file" accept=".wav,.mp3,audio/*" class="hidden">
+                            <div class="w-12 h-12 rounded-full bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center mx-auto mb-3 group-hover:scale-105 transition-transform">
+                                <i class="fa-solid fa-file-audio text-emerald-400 text-xl"></i>
+                            </div>
+                            <p class="text-sm font-medium text-slate-200">Kéo thả file giọng nói vào đây hoặc <span class="text-emerald-400 underline">chọn file</span></p>
+                            <p class="text-xs text-slate-500 mt-1">Hỗ trợ .WAV, .MP3 • Hệ thống sẽ tự chuẩn hóa trước khi trích xuất</p>
+                        </div>
+
+                        <div id="ingest-file-preview" class="hidden bg-slate-900/80 border border-slate-700/80 rounded-xl p-3 flex items-center justify-between">
+                            <div class="flex items-center space-x-3 overflow-hidden">
+                                <i class="fa-solid fa-wave-square text-emerald-400"></i>
+                                <div class="truncate">
+                                    <p id="ingest-selected-name" class="text-xs font-semibold text-white truncate">filename.wav</p>
+                                    <p id="ingest-selected-size" class="text-[11px] text-slate-400">0 KB</p>
+                                </div>
+                            </div>
+                            <button onclick="clearIngestFile()" class="text-slate-400 hover:text-red-400 p-1" title="Xóa file">
+                                <i class="fa-solid fa-xmark"></i>
+                            </button>
+                        </div>
+
+                        <div>
+                            <label for="ingest-custom-name" class="block text-xs text-slate-400 font-medium mb-1">Tên file lưu trong CSDL (tùy chọn)</label>
+                            <input type="text" id="ingest-custom-name" placeholder="Ví dụ: nu_mien_bac_01.wav" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-emerald-500">
+                        </div>
+
+                        <button id="btn-ingest-prepare" onclick="prepareAddAudio()" disabled class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold text-sm shadow-lg shadow-emerald-600/20 flex items-center justify-center space-x-2 transition-all">
+                            <i class="fa-solid fa-wand-magic-sparkles"></i>
+                            <span>Chuẩn hóa & Trích xuất đặc trưng</span>
+                        </button>
+
+                        <div id="ingest-status-msg" class="hidden text-xs rounded-xl px-3 py-2 border"></div>
+                    </div>
+
+                    <div id="ingest-success-banner" class="hidden glass-card rounded-2xl p-5 border border-emerald-500/40 bg-emerald-500/5 space-y-3">
+                        <div class="flex items-center space-x-2 text-emerald-400 font-bold text-sm">
+                            <i class="fa-solid fa-circle-check"></i>
+                            <span>Đã thêm file âm thanh vào CSDL PostgreSQL!</span>
+                        </div>
+                        <p id="ingest-success-detail" class="text-xs text-slate-300"></p>
+                        <audio id="ingest-success-audio" controls class="w-full h-8"></audio>
+                        <button onclick="switchTab('explorer')" class="text-xs font-semibold text-indigo-400 hover:text-indigo-300 flex items-center space-x-1">
+                            <span>Xem trong Khám phá CSDL</span>
+                            <i class="fa-solid fa-arrow-right"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Cột phải: Xem trước kết quả chuẩn hóa, đặc trưng & Xác nhận -->
+                <div class="lg:col-span-7 space-y-5">
+                    <div id="ingest-empty-state" class="glass-card rounded-2xl p-10 border border-slate-800 text-center space-y-3">
+                        <div class="w-14 h-14 rounded-full bg-slate-800/80 flex items-center justify-center mx-auto text-slate-400">
+                            <i class="fa-solid fa-sliders text-xl"></i>
+                        </div>
+                        <h3 class="text-sm font-semibold text-slate-200">Chưa có dữ liệu xem trước</h3>
+                        <p class="text-xs text-slate-400 max-w-md mx-auto">
+                            Tải lên file âm thanh và nhấn <strong>Chuẩn hóa & Trích xuất đặc trưng</strong> để kiểm tra âm thanh sau chuẩn hóa, vector 29D và embedding ECAPA-192D trước khi xác nhận lưu vào PostgreSQL.
+                        </p>
+                    </div>
+
+                    <div id="ingest-preview-panel" class="hidden glass-card rounded-2xl p-5 border border-slate-800 space-y-5">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <h2 class="text-sm font-bold text-white uppercase tracking-wider flex items-center space-x-2">
+                                <i class="fa-solid fa-clipboard-check text-indigo-400"></i>
+                                <span>2. Kiểm tra & Xác nhận lưu CSDL</span>
+                            </h2>
+                            <span id="ingest-processing-time" class="text-[11px] bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 px-2.5 py-0.5 rounded-full">0 ms</span>
+                        </div>
+
+                        <!-- Nghe thử bản đã chuẩn hóa -->
+                        <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-3 space-y-2">
+                            <div class="flex items-center justify-between text-xs">
+                                <span class="font-medium text-slate-300">Âm thanh sau chuẩn hóa (16 kHz, Mono, RMS = 0.1)</span>
+                                <span class="text-[11px] text-emerald-400">Sẵn sàng lưu PCM 16-bit</span>
+                            </div>
+                            <audio id="ingest-preview-audio" controls class="w-full h-8"></audio>
+                        </div>
+
+                        <!-- Tên file xác nhận -->
+                        <div class="space-y-1.5">
+                            <label for="ingest-confirm-filename" class="block text-xs text-slate-400 font-medium">Tên file .wav sẽ lưu vào kho & PostgreSQL</label>
+                            <input type="text" id="ingest-confirm-filename" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-indigo-500">
+                            <p id="ingest-duplicate-warning" class="hidden text-[11px] text-amber-400 flex items-center space-x-1">
+                                <i class="fa-solid fa-triangle-exclamation"></i>
+                                <span>Tên file này đã tồn tại trong CSDL. Vui lòng đổi tên khác trước khi xác nhận.</span>
+                            </p>
+                        </div>
+
+                        <!-- Thông số âm học chính -->
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                            <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-3">
+                                <div class="text-[11px] text-slate-400">Thời lượng</div>
+                                <div id="ingest-meta-duration" class="text-sm font-bold text-white mt-0.5">-</div>
+                            </div>
+                            <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-3">
+                                <div class="text-[11px] text-slate-400">Tỷ lệ hữu thanh</div>
+                                <div id="ingest-meta-voiced" class="text-sm font-bold text-emerald-400 mt-0.5">-</div>
+                            </div>
+                            <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-3">
+                                <div class="text-[11px] text-slate-400">Cao độ F0 TB</div>
+                                <div id="ingest-meta-f0" class="text-sm font-bold text-purple-400 mt-0.5">-</div>
+                            </div>
+                            <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-3">
+                                <div class="text-[11px] text-slate-400">Trọng tâm phổ</div>
+                                <div id="ingest-meta-centroid" class="text-sm font-bold text-indigo-400 mt-0.5">-</div>
+                            </div>
+                        </div>
+
+                        <!-- Preview ECAPA 192D -->
+                        <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-3 space-y-1.5">
+                            <div class="flex items-center justify-between text-xs">
+                                <span class="font-semibold text-slate-300">Embedding ECAPA-TDNN 192D (10 chiều đầu)</span>
+                                <span id="ingest-ecapa-norm" class="text-[11px] font-mono text-emerald-400">L2 = 1.0000</span>
+                            </div>
+                            <p id="ingest-ecapa-preview" class="text-[11px] font-mono text-slate-400 break-all"></p>
+                        </div>
+
+                        <!-- Bảng 29 đặc trưng -->
+                        <div class="space-y-2">
+                            <div class="text-xs font-semibold text-slate-300">Chi tiết 29 đặc trưng âm học (TrichXuat_3)</div>
+                            <div class="max-h-56 overflow-y-auto rounded-xl border border-slate-800">
+                                <table class="w-full text-left text-xs">
+                                    <thead class="bg-slate-900 text-slate-400 sticky top-0">
+                                        <tr>
+                                            <th class="py-2 px-3">Đặc trưng</th>
+                                            <th class="py-2 px-3 text-right">Giá trị thô</th>
+                                            <th class="py-2 px-3 text-right">Z-Score</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="ingest-features-tbody" class="divide-y divide-slate-800/70 font-mono text-slate-300"></tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <!-- Nút xác nhận / hủy -->
+                        <div class="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-slate-800">
+                            <button onclick="cancelAddAudio()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition-colors">
+                                Hủy bỏ
+                            </button>
+                            <button id="btn-ingest-confirm" onclick="confirmAddAudio()" class="px-5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-lg shadow-indigo-600/20 flex items-center space-x-2 transition-all">
+                                <i class="fa-solid fa-database"></i>
+                                <span>Xác nhận thêm vào CSDL</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </section>
 
     </main>

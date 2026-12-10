@@ -1,6 +1,8 @@
 // app.js - Frontend Logic for Voice Retrieval Web Application
 
 let selectedFile = null;
+let ingestSelectedFile = null;
+let ingestStagingId = null;
 let comparisonChartInstance = null;
 let f0ChartInstance = null;
 let durationChartInstance = null;
@@ -8,6 +10,7 @@ let currentDbPage = 1;
 
 document.addEventListener("DOMContentLoaded", () => {
     initDropZone();
+    initIngestDropZone();
     loadDatabaseStats();
     loadDatabasePage(1);
 });
@@ -16,7 +19,7 @@ document.addEventListener("DOMContentLoaded", () => {
 // TAB SWITCHING
 // ====================================================================
 function switchTab(tabId) {
-    const tabs = ['search', 'explorer', 'analytics'];
+    const tabs = ['search', 'explorer', 'analytics', 'ingest'];
     tabs.forEach(t => {
         document.getElementById(`tab-${t}`).classList.add('hidden');
         const btn = document.getElementById(`tab-btn-${t}`);
@@ -437,4 +440,196 @@ async function loadAnalyticsCharts() {
     } catch (err) {
         console.error("Lỗi chart data:", err);
     }
+}
+
+// ====================================================================
+// THÊM FILE ÂM THANH VÀO CSDL (CHUẨN HÓA -> TRÍCH XUẤT -> XÁC NHẬN)
+// ====================================================================
+function initIngestDropZone() {
+    const dropZone = document.getElementById("ingest-drop-zone");
+    const fileInput = document.getElementById("ingest-input-file");
+    if (!dropZone || !fileInput) return;
+
+    dropZone.addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", (e) => {
+        if (e.target.files.length > 0) {
+            handleIngestFile(e.target.files[0]);
+        }
+    });
+    dropZone.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        dropZone.classList.add("border-emerald-500", "bg-emerald-500/5");
+    });
+    dropZone.addEventListener("dragleave", () => {
+        dropZone.classList.remove("border-emerald-500", "bg-emerald-500/5");
+    });
+    dropZone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        dropZone.classList.remove("border-emerald-500", "bg-emerald-500/5");
+        if (e.dataTransfer.files.length > 0) {
+            handleIngestFile(e.dataTransfer.files[0]);
+        }
+    });
+}
+
+function handleIngestFile(file) {
+    ingestSelectedFile = file;
+    document.getElementById("ingest-selected-name").textContent = file.name;
+    document.getElementById("ingest-selected-size").textContent = `${(file.size / 1024).toFixed(1)} KB`;
+    document.getElementById("ingest-file-preview").classList.remove("hidden");
+    document.getElementById("btn-ingest-prepare").disabled = false;
+    document.getElementById("ingest-success-banner").classList.add("hidden");
+    setIngestStatus("", false);
+}
+
+function clearIngestFile() {
+    ingestSelectedFile = null;
+    document.getElementById("ingest-input-file").value = "";
+    document.getElementById("ingest-file-preview").classList.add("hidden");
+    document.getElementById("btn-ingest-prepare").disabled = true;
+}
+
+function setIngestStatus(msg, isError = false) {
+    const box = document.getElementById("ingest-status-msg");
+    if (!msg) {
+        box.classList.add("hidden");
+        return;
+    }
+    box.textContent = msg;
+    box.className = isError
+        ? "text-xs rounded-xl px-3 py-2 border border-red-500/40 bg-red-500/10 text-red-300"
+        : "text-xs rounded-xl px-3 py-2 border border-emerald-500/40 bg-emerald-500/10 text-emerald-300";
+    box.classList.remove("hidden");
+}
+
+async function prepareAddAudio() {
+    if (!ingestSelectedFile) return;
+
+    const btn = document.getElementById("btn-ingest-prepare");
+    btn.disabled = true;
+    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span>Đang chuẩn hóa & trích xuất...</span>`;
+    setIngestStatus("", false);
+    document.getElementById("ingest-success-banner").classList.add("hidden");
+
+    const formData = new FormData();
+    formData.append("file", ingestSelectedFile);
+    const customName = document.getElementById("ingest-custom-name").value.trim();
+    if (customName) {
+        formData.append("file_name", customName);
+    }
+
+    try {
+        const res = await fetch("/api/database/prepare_add", { method: "POST", body: formData });
+        const payload = await res.json();
+        if (!payload.success) {
+            setIngestStatus(payload.error || "Không thể chuẩn hóa và trích xuất file.", true);
+            return;
+        }
+        renderIngestPreview(payload.data);
+    } catch (err) {
+        setIngestStatus(`Lỗi kết nối máy chủ: ${err.message}`, true);
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = `<i class="fa-solid fa-wand-magic-sparkles"></i><span>Chuẩn hóa & Trích xuất đặc trưng</span>`;
+    }
+}
+
+function renderIngestPreview(data) {
+    ingestStagingId = data.staging_id;
+
+    document.getElementById("ingest-empty-state").classList.add("hidden");
+    document.getElementById("ingest-preview-panel").classList.remove("hidden");
+    document.getElementById("ingest-processing-time").textContent = `${data.processing_ms} ms`;
+
+    document.getElementById("ingest-preview-audio").src = data.preview_audio_url;
+    document.getElementById("ingest-confirm-filename").value = data.suggested_file_name;
+    document.getElementById("ingest-duplicate-warning").classList.toggle("hidden", !data.already_exists);
+
+    document.getElementById("ingest-meta-duration").textContent = `${data.metadata.duration_s} s`;
+    document.getElementById("ingest-meta-voiced").textContent = `${data.metadata.voiced_pct}%`;
+    document.getElementById("ingest-meta-f0").textContent = `${data.metadata.f0_mean} Hz`;
+    document.getElementById("ingest-meta-centroid").textContent = `${data.metadata.spectral_centroid} Hz`;
+
+    document.getElementById("ingest-ecapa-norm").textContent = `L2 = ${data.emb_192d_norm}`;
+    document.getElementById("ingest-ecapa-preview").textContent = `[${data.emb_192d_preview.join(", ")}, ...]`;
+
+    const tbody = document.getElementById("ingest-features-tbody");
+    tbody.innerHTML = "";
+    data.feature_names.forEach((fname, idx) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+            <td class="py-1.5 px-3 text-slate-300">${fname}</td>
+            <td class="py-1.5 px-3 text-right text-indigo-300">${data.raw_29d[idx]}</td>
+            <td class="py-1.5 px-3 text-right text-emerald-300">${data.z_29d[idx]}</td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+
+async function confirmAddAudio() {
+    if (!ingestStagingId) return;
+
+    const targetName = document.getElementById("ingest-confirm-filename").value.trim();
+    if (!targetName) {
+        setIngestStatus("Vui lòng nhập tên file .wav hợp lệ trước khi xác nhận.", true);
+        return;
+    }
+
+    const btn = document.getElementById("btn-ingest-confirm");
+    btn.disabled = true;
+    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span>Đang lưu vào PostgreSQL...</span>`;
+    setIngestStatus("", false);
+
+    try {
+        const res = await fetch("/api/database/confirm_add", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ staging_id: ingestStagingId, file_name: targetName }),
+        });
+        const payload = await res.json();
+        if (!payload.success) {
+            if (res.status === 409) {
+                document.getElementById("ingest-duplicate-warning").classList.remove("hidden");
+            }
+            setIngestStatus(payload.error || "Không thể lưu file vào CSDL.", true);
+            return;
+        }
+
+        ingestStagingId = null;
+        document.getElementById("ingest-preview-panel").classList.add("hidden");
+        document.getElementById("ingest-empty-state").classList.remove("hidden");
+        clearIngestFile();
+
+        const banner = document.getElementById("ingest-success-banner");
+        document.getElementById("ingest-success-detail").textContent =
+            `File #${payload.data.file_id}: ${payload.data.file_name} đã được chuẩn hóa và lưu vào PostgreSQL.`;
+        document.getElementById("ingest-success-audio").src = payload.data.audio_url;
+        banner.classList.remove("hidden");
+
+        loadDatabaseStats();
+        loadDatabasePage(1);
+    } catch (err) {
+        setIngestStatus(`Lỗi khi lưu vào CSDL: ${err.message}`, true);
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = `<i class="fa-solid fa-database"></i><span>Xác nhận thêm vào CSDL</span>`;
+    }
+}
+
+async function cancelAddAudio() {
+    if (ingestStagingId) {
+        try {
+            await fetch("/api/database/cancel_add", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ staging_id: ingestStagingId }),
+            });
+        } catch (err) {
+            console.error(err);
+        }
+        ingestStagingId = null;
+    }
+    document.getElementById("ingest-preview-panel").classList.add("hidden");
+    document.getElementById("ingest-empty-state").classList.remove("hidden");
+    setIngestStatus("", false);
 }

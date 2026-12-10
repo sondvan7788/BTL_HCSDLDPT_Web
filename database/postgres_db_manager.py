@@ -154,3 +154,62 @@ class PostgresDatabaseManager:
                 cur.execute(query, (file_name_or_id,))
                 row = cur.fetchone()
                 return dict(row) if row else None
+
+    def file_exists(self, file_name):
+        """Kiểm tra file_name đã tồn tại trong bảng audio_files chưa."""
+        with self.get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1 FROM audio_files WHERE file_name = %s;", (file_name,))
+                return cur.fetchone() is not None
+
+    def insert_audio_record(self, file_name, file_path, metadata, raw_29d, z_29d, emb_192d, feature_names):
+        """
+        Thêm 1 bản ghi âm thanh mới cùng 29D raw, 29D z-score và 192D ECAPA
+        vào PostgreSQL trong cùng một transaction.
+        """
+        raw_arr = np.asarray(raw_29d, dtype=np.float32)
+        z_arr = np.asarray(z_29d, dtype=np.float32)
+        vec_192 = np.asarray(emb_192d, dtype=np.float32)
+        if len(feature_names) != 29 or raw_arr.shape != (29,) or z_arr.shape != (29,):
+            raise ValueError("Vector đặc trưng 29D không hợp lệ.")
+        if vec_192.shape != (192,):
+            raise ValueError("Vector ECAPA 192D không hợp lệ.")
+
+        cols_raw = ", ".join(feature_names)
+        cols_z = ", ".join(f"z_{col}" for col in feature_names)
+        placeholders_29d = ", ".join(["%s"] * 29)
+        vec_list = [float(x) for x in vec_192]
+        bytea_val = psycopg2.Binary(vec_192.tobytes())
+        l2_norm = float(np.linalg.norm(vec_192))
+
+        with self.get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """INSERT INTO audio_files (file_name, file_path, duration_s, voiced_pct, sample_rate, channels)
+                       VALUES (%s, %s, %s, %s, %s, 1) RETURNING file_id;""",
+                    (
+                        file_name,
+                        file_path,
+                        float(metadata["duration_s"]),
+                        float(metadata["voiced_pct"]),
+                        int(metadata.get("sample_rate", 16000)),
+                    ),
+                )
+                file_id = cur.fetchone()["file_id"]
+
+                cur.execute(
+                    f"INSERT INTO acoustic_features_29d (file_id, {cols_raw}) VALUES (%s, {placeholders_29d});",
+                    [file_id] + [float(x) for x in raw_arr],
+                )
+                cur.execute(
+                    f"INSERT INTO acoustic_features_zscore_29d (file_id, {cols_z}) VALUES (%s, {placeholders_29d});",
+                    [file_id] + [float(x) for x in z_arr],
+                )
+                cur.execute(
+                    """INSERT INTO ecapa_features_192d (file_id, embedding_array, embedding_bytea, norm_l2)
+                       VALUES (%s, %s, %s, %s);""",
+                    (file_id, vec_list, bytea_val, l2_norm),
+                )
+            conn.commit()
+
+        return {"file_id": file_id, "file_name": file_name, "file_path": file_path}

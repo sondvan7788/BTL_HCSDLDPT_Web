@@ -81,6 +81,90 @@ class TestVoiceRetrievalWebApp(unittest.TestCase):
         rms = float(np.sqrt(np.mean(y ** 2)))
         self.assertAlmostEqual(rms, TARGET_RMS, places=4)
 
+    def test_ingest_prepare_confirm_and_cancel_flow(self):
+        test_filename = "test_ingest_tmp_voice.wav"
+        dest_wav = web_app.AUDIO_DIR / test_filename
+
+        # Đảm bảo sạch trước khi test
+        with web_app.db_manager.get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM audio_files WHERE file_name = %s;", (test_filename,))
+            conn.commit()
+        if dest_wav.exists():
+            dest_wav.unlink()
+
+        try:
+            with open(self.sample_wav, "rb") as f:
+                audio_bytes = f.read()
+
+            # 1. Chuẩn hóa & trích xuất xem trước
+            resp_prep = self.client.post(
+                "/api/database/prepare_add",
+                data={
+                    "file": (io.BytesIO(audio_bytes), self.sample_wav.name),
+                    "file_name": test_filename,
+                },
+                content_type="multipart/form-data",
+            )
+            self.assertEqual(resp_prep.status_code, 200)
+            prep_payload = resp_prep.get_json()
+            self.assertTrue(prep_payload["success"])
+            prep_data = prep_payload["data"]
+            staging_id = prep_data["staging_id"]
+            self.assertEqual(prep_data["suggested_file_name"], test_filename)
+            self.assertFalse(prep_data["already_exists"])
+            self.assertEqual(len(prep_data["raw_29d"]), 29)
+            self.assertEqual(len(prep_data["z_29d"]), 29)
+            self.assertEqual(len(prep_data["emb_192d_preview"]), 10)
+
+            # Kiểm tra stream file đã chuẩn hóa
+            resp_stream = self.client.get(prep_data["preview_audio_url"])
+            self.assertEqual(resp_stream.status_code, 200)
+            resp_stream.close()
+
+            # 2. Xác nhận lưu vào CSDL
+            resp_conf = self.client.post(
+                "/api/database/confirm_add",
+                json={"staging_id": staging_id, "file_name": test_filename},
+            )
+            self.assertEqual(resp_conf.status_code, 201)
+            conf_payload = resp_conf.get_json()
+            self.assertTrue(conf_payload["success"])
+            self.assertTrue(dest_wav.exists())
+            self.assertTrue(web_app.db_manager.file_exists(test_filename))
+
+            # 3. Kiểm tra trùng tên khi chuẩn hóa lại và hủy bỏ
+            resp_prep2 = self.client.post(
+                "/api/database/prepare_add",
+                data={
+                    "file": (io.BytesIO(audio_bytes), self.sample_wav.name),
+                    "file_name": test_filename,
+                },
+                content_type="multipart/form-data",
+            )
+            self.assertEqual(resp_prep2.status_code, 200)
+            prep2_data = resp_prep2.get_json()["data"]
+            self.assertTrue(prep2_data["already_exists"])
+
+            resp_dup = self.client.post(
+                "/api/database/confirm_add",
+                json={"staging_id": prep2_data["staging_id"], "file_name": test_filename},
+            )
+            self.assertEqual(resp_dup.status_code, 409)
+
+            resp_cancel = self.client.post(
+                "/api/database/cancel_add",
+                json={"staging_id": prep2_data["staging_id"]},
+            )
+            self.assertEqual(resp_cancel.status_code, 200)
+        finally:
+            with web_app.db_manager.get_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("DELETE FROM audio_files WHERE file_name = %s;", (test_filename,))
+                conn.commit()
+            if dest_wav.exists():
+                dest_wav.unlink()
+
 
 if __name__ == "__main__":
     unittest.main()
