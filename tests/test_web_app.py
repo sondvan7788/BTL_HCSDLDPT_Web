@@ -58,9 +58,18 @@ class TestVoiceRetrievalWebApp(unittest.TestCase):
 
         results = payload["data"]["top_results"]
         self.assertEqual(len(results), 5)
+        self.assertEqual(len(payload["data"]["query_info"]["emb_192d"]), 192)
         self.assertEqual(results[0]["file_name"], "common_voice_en_10208830.wav")
         self.assertGreater(results[0]["cosine_similarity"], 0.99)
         self.assertLess(results[0]["euclidean_distance_29d"], 0.1)
+
+        # Kiểm tra endpoint xem chi tiết 29D + 192D cho bản ghi trong CSDL
+        resp_detail = self.client.get(f"/api/database/detail/{results[0]['file_id']}")
+        self.assertEqual(resp_detail.status_code, 200)
+        detail = resp_detail.get_json()["data"]
+        self.assertEqual(len(detail["raw_29d"]), 29)
+        self.assertEqual(len(detail["z_29d"]), 29)
+        self.assertEqual(len(detail["emb_192d"]), 192)
 
         # Kiểm tra F0 khớp với features5.xlsx (~213.0 Hz thay vì 215.98 Hz cũ)
         self.assertAlmostEqual(results[0]["pitch_f0_mean"], 213.0, delta=0.5)

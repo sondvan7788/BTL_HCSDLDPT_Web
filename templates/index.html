@@ -178,8 +178,14 @@
                                     <span class="px-2 py-0.5 rounded bg-indigo-500 text-white font-bold text-[10px] uppercase">Query Audio</span>
                                     <h3 id="res-query-name" class="font-bold text-sm text-slate-100 truncate max-w-[260px]">sample.wav</h3>
                                 </div>
-                                <div id="res-latency-badge" class="text-[11px] font-mono text-emerald-400 bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
-                                    Latency: 280ms
+                                <div class="flex items-center space-x-2">
+                                    <button onclick="openQueryFeatureModal()" class="px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-500/30 text-indigo-300 text-[11px] font-semibold flex items-center space-x-1 transition-colors">
+                                        <i class="fa-solid fa-table-list"></i>
+                                        <span>Xem 29D + 192D</span>
+                                    </button>
+                                    <div id="res-latency-badge" class="text-[11px] font-mono text-emerald-400 bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
+                                        Latency: 280ms
+                                    </div>
                                 </div>
                             </div>
 
@@ -276,6 +282,7 @@
                                 <th class="py-3 px-3">Tỷ lệ hữu thanh</th>
                                 <th class="py-3 px-3">Trọng tâm phổ</th>
                                 <th class="py-3 px-3 text-center">Nghe thử</th>
+                                <th class="py-3 px-3 text-center">Đặc trưng</th>
                             </tr>
                         </thead>
                         <tbody id="db-table-body" class="divide-y divide-slate-800 text-slate-200">
@@ -535,6 +542,67 @@
         </section>
 
     </main>
+
+    <!-- Modal Xem Chi Tiết 29D & 192D -->
+    <div id="feature-detail-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4" onclick="if(event.target === this) closeFeatureModal()">
+        <div class="glass-card w-full max-w-5xl max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-700 p-5 space-y-4 shadow-2xl">
+            <div class="flex items-center justify-between gap-3 border-b border-slate-800 pb-3">
+                <div class="min-w-0">
+                    <h3 id="modal-feature-title" class="text-sm font-bold text-white truncate">Chi tiết đặc trưng</h3>
+                    <p id="modal-feature-subtitle" class="text-xs text-slate-400 font-mono mt-0.5"></p>
+                </div>
+                <button onclick="closeFeatureModal()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center flex-shrink-0">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <audio id="modal-feature-audio" controls class="w-full h-8"></audio>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <!-- Bảng 192D ECAPA -->
+                <div class="space-y-2">
+                    <div class="flex items-center justify-between text-xs">
+                        <span class="font-semibold text-slate-200">Chi tiết Embedding ECAPA-TDNN (192 chiều)</span>
+                        <span id="modal-ecapa-norm" class="text-[11px] font-mono text-emerald-400">L2 = 1.0000</span>
+                    </div>
+                    <div class="max-h-72 overflow-y-auto rounded-xl border border-slate-800">
+                        <table class="w-full text-left text-xs">
+                            <thead class="bg-slate-900 text-slate-400 sticky top-0">
+                                <tr>
+                                    <th class="py-2 px-3">Chiều</th>
+                                    <th class="py-2 px-3 text-right">Giá trị</th>
+                                </tr>
+                            </thead>
+                            <tbody id="modal-ecapa-tbody" class="divide-y divide-slate-800/70 font-mono text-slate-300"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Bảng 29D âm học -->
+                <div class="space-y-2">
+                    <div class="text-xs font-semibold text-slate-200">Chi tiết 29 đặc trưng âm học</div>
+                    <div class="max-h-72 overflow-y-auto rounded-xl border border-slate-800">
+                        <table class="w-full text-left text-xs">
+                            <thead class="bg-slate-900 text-slate-400 sticky top-0">
+                                <tr>
+                                    <th class="py-2 px-3">Đặc trưng</th>
+                                    <th class="py-2 px-3 text-right">Giá trị thô</th>
+                                    <th class="py-2 px-3 text-right">Z-Score</th>
+                                </tr>
+                            </thead>
+                            <tbody id="modal-29d-tbody" class="divide-y divide-slate-800/70 font-mono text-slate-300"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex justify-end pt-2 border-t border-slate-800">
+                <button onclick="closeFeatureModal()" class="px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold">
+                    Đóng
+                </button>
+            </div>
+        </div>
+    </div>
 
     <!-- Footer -->
     <footer class="border-t border-slate-800/80 bg-[#0d1322] py-4 text-center text-xs text-slate-500">

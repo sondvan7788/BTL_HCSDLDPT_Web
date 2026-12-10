@@ -396,6 +396,40 @@ def list_database():
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
 
+@app.route("/api/database/detail/<int:file_id>", methods=["GET"])
+def get_database_detail(file_id):
+    """Lấy đầy đủ vector 29D (raw + z-score) và ECAPA 192D cho 1 bản ghi trong CSDL."""
+    try:
+        row = db_manager.get_audio_detail(file_id)
+        if not row:
+            return jsonify({"success": False, "error": f"Không tìm thấy file_id={file_id}"}), 404
+
+        feature_names = search_engine.feature_names
+        raw_29d = [round(float(row[name]), 4) for name in feature_names]
+        z_29d = [round(float(row[f"z_{name}"]), 4) for name in feature_names]
+        emb_192d = [round(float(v), 4) for v in row["embedding_array"]]
+
+        return jsonify({
+            "success": True,
+            "data": {
+                "file_id": row["file_id"],
+                "file_name": row["file_name"],
+                "duration_s": round(float(row["duration_s"]), 2),
+                "voiced_pct": round(float(row["voiced_pct"]), 2),
+                "f0_mean": round(float(row["pitch_f0_mean"]), 2),
+                "spectral_centroid": round(float(row["spectral_centroid_mean"]), 1),
+                "audio_url": f"/api/audio/{row['file_name']}",
+                "feature_names": feature_names,
+                "raw_29d": raw_29d,
+                "z_29d": z_29d,
+                "emb_192d": emb_192d,
+                "emb_192d_norm": round(float(row.get("norm_l2") or 1.0), 4),
+            },
+        })
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
 @app.route("/api/database/chart_data", methods=["GET"])
 def get_chart_data():
     """Lấy dữ liệu biểu đồ phân bố cho tab Thống kê."""

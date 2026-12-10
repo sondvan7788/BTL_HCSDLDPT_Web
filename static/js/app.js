@@ -3,6 +3,7 @@
 let selectedFile = null;
 let ingestSelectedFile = null;
 let ingestStagingId = null;
+let lastSearchData = null;
 let comparisonChartInstance = null;
 let f0ChartInstance = null;
 let durationChartInstance = null;
@@ -140,17 +141,23 @@ async function executeSearch() {
 // RENDER SEARCH RESULTS
 // ====================================================================
 function renderSearchResults(data) {
+    lastSearchData = data;
     const q = data.query_info;
     const lat = data.latency;
     const results = data.top_results;
 
+    const queryF0 = q.f0_mean ?? q.pitch_f0_mean ?? "-";
+    const queryCentroid = q.spectral_centroid ?? q.spectral_centroid_mean ?? "-";
+    const totalMs = lat.total_pipeline_ms ?? lat.total_ms ?? "-";
+    const sqlMs = lat.sql_retrieval_ms ?? lat.postgres_query_ms ?? "-";
+
     // 1. Render Query Info
     document.getElementById("res-query-name").textContent = q.file_name;
     document.getElementById("res-query-duration").textContent = `${q.duration_s} s`;
-    document.getElementById("res-query-f0").textContent = `${q.pitch_f0_mean} Hz`;
+    document.getElementById("res-query-f0").textContent = `${queryF0} Hz`;
     document.getElementById("res-query-voiced").textContent = `${q.voiced_pct}%`;
-    document.getElementById("res-query-centroid").textContent = `${q.spectral_centroid_mean} Hz`;
-    document.getElementById("res-latency-badge").textContent = `Tổng: ${lat.total_ms}ms (Postgres: ${lat.postgres_query_ms}ms)`;
+    document.getElementById("res-query-centroid").textContent = `${queryCentroid} Hz`;
+    document.getElementById("res-latency-badge").textContent = `Tổng: ${totalMs}ms (Postgres: ${sqlMs}ms)`;
 
     const queryAudioPlayer = document.getElementById("query-audio-player");
     queryAudioPlayer.src = q.audio_url;
@@ -209,8 +216,12 @@ function renderSearchResults(data) {
                     <i class="fa-solid fa-circle-info text-indigo-400 text-[10px]"></i>
                     <span>${r.explanation}</span>
                 </p>
-                <div class="flex-shrink-0">
-                    <audio controls src="${r.audio_url}" class="w-full sm:w-48 h-7"></audio>
+                <div class="flex items-center space-x-2 flex-shrink-0">
+                    <button onclick="openDbFeatureModal(${r.file_id})" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-indigo-600/30 border border-slate-700 hover:border-indigo-500/40 text-indigo-300 text-[11px] font-semibold flex items-center space-x-1 transition-colors">
+                        <i class="fa-solid fa-table-list"></i>
+                        <span>29D + 192D</span>
+                    </button>
+                    <audio controls src="${r.audio_url}" class="w-full sm:w-44 h-7"></audio>
                 </div>
             </div>
         `;
@@ -332,6 +343,12 @@ function renderDatabaseTable(data) {
             <td class="py-2.5 px-3 font-mono text-indigo-400">${item.spectral_centroid_mean} Hz</td>
             <td class="py-2.5 px-3 text-center">
                 <audio controls src="${item.audio_url}" class="h-6 w-36 mx-auto"></audio>
+            </td>
+            <td class="py-2.5 px-3 text-center">
+                <button onclick="openDbFeatureModal(${item.file_id})" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-indigo-600/30 border border-slate-700 hover:border-indigo-500/40 text-indigo-300 text-[11px] font-semibold inline-flex items-center space-x-1 transition-colors">
+                    <i class="fa-solid fa-table-list"></i>
+                    <span>Xem 29D + 192D</span>
+                </button>
             </td>
         `;
         tbody.appendChild(tr);
@@ -643,3 +660,84 @@ async function cancelAddAudio() {
     document.getElementById("ingest-empty-state").classList.remove("hidden");
     setIngestStatus("", false);
 }
+
+// ====================================================================
+// MODAL XEM CHI TIẾT 29D & 192D (TAB 1 & TAB 2)
+// ====================================================================
+function openQueryFeatureModal() {
+    if (!lastSearchData || !lastSearchData.query_info) return;
+    const q = lastSearchData.query_info;
+    renderFeatureModal({
+        file_name: q.file_name,
+        duration_s: q.duration_s,
+        voiced_pct: q.voiced_pct,
+        f0_mean: q.f0_mean ?? q.pitch_f0_mean,
+        spectral_centroid: q.spectral_centroid ?? q.spectral_centroid_mean,
+        audio_url: q.audio_url,
+        feature_names: q.feature_names,
+        raw_29d: q.raw_29d,
+        z_29d: q.z_29d,
+        emb_192d: q.emb_192d || q.emb_192d_preview || [],
+        emb_192d_norm: q.emb_192d_norm ?? 1.0,
+    });
+}
+
+async function openDbFeatureModal(fileId) {
+    try {
+        const res = await fetch(`/api/database/detail/${fileId}`);
+        const payload = await res.json();
+        if (!payload.success) {
+            alert(payload.error || "Không thể tải chi tiết đặc trưng.");
+            return;
+        }
+        renderFeatureModal(payload.data);
+    } catch (err) {
+        alert(`Lỗi kết nối máy chủ: ${err.message}`);
+    }
+}
+
+function renderFeatureModal(detail) {
+    document.getElementById("modal-feature-title").textContent = detail.file_name;
+    document.getElementById("modal-feature-subtitle").textContent =
+        `Thời lượng: ${detail.duration_s}s • Hữu thanh: ${detail.voiced_pct}% • F0: ${detail.f0_mean} Hz • Centroid: ${detail.spectral_centroid} Hz`;
+
+    const audioEl = document.getElementById("modal-feature-audio");
+    audioEl.src = detail.audio_url || "";
+
+    document.getElementById("modal-ecapa-norm").textContent = `L2 = ${detail.emb_192d_norm}`;
+    const ecapaTbody = document.getElementById("modal-ecapa-tbody");
+    ecapaTbody.innerHTML = "";
+    (detail.emb_192d || []).forEach((val, idx) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+            <td class="py-1.5 px-3 text-slate-300">emb_${idx}</td>
+            <td class="py-1.5 px-3 text-right text-purple-300">${val}</td>
+        `;
+        ecapaTbody.appendChild(tr);
+    });
+
+    const tbody29 = document.getElementById("modal-29d-tbody");
+    tbody29.innerHTML = "";
+    (detail.feature_names || []).forEach((fname, idx) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+            <td class="py-1.5 px-3 text-slate-300">${fname}</td>
+            <td class="py-1.5 px-3 text-right text-indigo-300">${detail.raw_29d[idx]}</td>
+            <td class="py-1.5 px-3 text-right text-emerald-300">${detail.z_29d[idx]}</td>
+        `;
+        tbody29.appendChild(tr);
+    });
+
+    document.getElementById("feature-detail-modal").classList.remove("hidden");
+}
+
+function closeFeatureModal() {
+    const modal = document.getElementById("feature-detail-modal");
+    if (modal) modal.classList.add("hidden");
+    const audioEl = document.getElementById("modal-feature-audio");
+    if (audioEl) audioEl.pause();
+}
+
+document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeFeatureModal();
+});

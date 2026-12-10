@@ -145,6 +145,8 @@ class VoiceSearchEngine:
                 "spectral_centroid": round(query_meta["spectral_centroid"], 1),
                 "raw_29d": [round(float(v), 4) for v in raw_29d],
                 "z_29d": [round(float(v), 4) for v in z_29d],
+                "emb_192d": [round(float(v), 4) for v in emb_192d],
+                "emb_192d_norm": round(float(np.linalg.norm(emb_192d)), 4),
                 "emb_192d_preview": [round(float(v), 4) for v in emb_192d[:10]], # 10 chiều đầu
                 "feature_names": self.feature_names
             },

@@ -145,9 +145,10 @@ class PostgresDatabaseManager:
                     cond = "a.file_name = %s"
 
                 query = f"""
-                SELECT a.*, f.*, e.embedding_array
+                SELECT a.*, f.*, z.*, e.embedding_array, e.norm_l2
                 FROM audio_files a
                 JOIN acoustic_features_29d f ON a.file_id = f.file_id
+                JOIN acoustic_features_zscore_29d z ON a.file_id = z.file_id
                 JOIN ecapa_features_192d e ON a.file_id = e.file_id
                 WHERE {cond};
                 """
