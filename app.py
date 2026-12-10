@@ -343,22 +343,50 @@ def cancel_add_audio():
 
 @app.route("/api/database/list", methods=["GET"])
 def list_database():
-    """Phân trang danh sách 1,000 files trong PostgreSQL."""
+    """Phân trang và lọc theo tên + khoảng giá trị trên PostgreSQL."""
     try:
         page = int(request.args.get("page", 1))
         limit = int(request.args.get("limit", 20))
         offset = (page - 1) * limit
         search = request.args.get("search", "").strip()
 
+        clauses = []
+        params = []
+        if search:
+            clauses.append("a.file_name ILIKE %s")
+            params.append(f"%{search}%")
+
+        range_specs = [
+            ("duration_min", "a.duration_s >= %s"),
+            ("duration_max", "a.duration_s <= %s"),
+            ("f0_min", "f.pitch_f0_mean >= %s"),
+            ("f0_max", "f.pitch_f0_mean <= %s"),
+            ("voiced_min", "a.voiced_pct >= %s"),
+            ("voiced_max", "a.voiced_pct <= %s"),
+            ("centroid_min", "f.spectral_centroid_mean >= %s"),
+            ("centroid_max", "f.spectral_centroid_mean <= %s"),
+        ]
+        for param_name, sql_cond in range_specs:
+            raw_val = request.args.get(param_name, "").strip()
+            if raw_val != "":
+                try:
+                    val = float(raw_val)
+                except ValueError:
+                    return jsonify({"success": False, "error": f"Giá trị '{param_name}' không hợp lệ."}), 400
+                clauses.append(sql_cond)
+                params.append(val)
+
+        where_clause = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+
         with db_manager.get_connection() as conn:
             with conn.cursor() as cur:
-                where_clause = ""
-                params = []
-                if search:
-                    where_clause = "WHERE a.file_name ILIKE %s"
-                    params.append(f"%{search}%")
-
-                cur.execute(f"SELECT COUNT(*) FROM audio_files a {where_clause};", tuple(params))
+                cur.execute(
+                    f"""SELECT COUNT(*)
+                        FROM audio_files a
+                        JOIN acoustic_features_29d f ON a.file_id = f.file_id
+                        {where_clause};""",
+                    tuple(params),
+                )
                 total = cur.fetchone()["count"]
 
                 query = f"""
@@ -370,8 +398,7 @@ def list_database():
                 ORDER BY a.file_id ASC
                 LIMIT %s OFFSET %s;
                 """
-                params.extend([limit, offset])
-                cur.execute(query, tuple(params))
+                cur.execute(query, tuple(params + [limit, offset]))
                 rows = cur.fetchall()
 
         items = []

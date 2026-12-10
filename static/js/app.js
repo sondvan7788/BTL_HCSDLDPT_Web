@@ -303,11 +303,33 @@ function renderComparisonChart(query, results) {
 // ====================================================================
 // DATABASE EXPLORER
 // ====================================================================
+const DB_RANGE_FILTER_IDS = [
+    ["duration_min", "db-duration-min"],
+    ["duration_max", "db-duration-max"],
+    ["f0_min", "db-f0-min"],
+    ["f0_max", "db-f0-max"],
+    ["voiced_min", "db-voiced-min"],
+    ["voiced_max", "db-voiced-max"],
+    ["centroid_min", "db-centroid-min"],
+    ["centroid_max", "db-centroid-max"],
+];
+
 async function loadDatabasePage(page) {
     currentDbPage = page;
-    const searchVal = document.getElementById("db-search-input").value;
+    const params = new URLSearchParams({
+        page: String(page),
+        limit: "15",
+        search: document.getElementById("db-search-input").value.trim(),
+    });
+    DB_RANGE_FILTER_IDS.forEach(([paramKey, elId]) => {
+        const el = document.getElementById(elId);
+        if (el && el.value.trim() !== "") {
+            params.set(paramKey, el.value.trim());
+        }
+    });
+
     try {
-        const res = await fetch(`/api/database/list?page=${page}&limit=15&search=${encodeURIComponent(searchVal)}`);
+        const res = await fetch(`/api/database/list?${params.toString()}`);
         const data = await res.json();
         if (data.success) {
             renderDatabaseTable(data);
@@ -315,6 +337,15 @@ async function loadDatabasePage(page) {
     } catch (err) {
         console.error("Lỗi load CSDL:", err);
     }
+}
+
+function resetDbFilters() {
+    document.getElementById("db-search-input").value = "";
+    DB_RANGE_FILTER_IDS.forEach(([, elId]) => {
+        const el = document.getElementById(elId);
+        if (el) el.value = "";
+    });
+    loadDatabasePage(1);
 }
 
 function handleDbSearch(e) {
@@ -355,8 +386,10 @@ function renderDatabaseTable(data) {
     });
 
     document.getElementById("db-current-page").textContent = data.page;
+    const startIdx = data.total === 0 ? 0 : (data.page - 1) * data.limit + 1;
+    const endIdx = Math.min(data.page * data.limit, data.total);
     document.getElementById("db-pagination-info").textContent = 
-        `Hiển thị ${(data.page - 1) * data.limit + 1} - ${Math.min(data.page * data.limit, data.total)} trong tổng số ${data.total} files`;
+        `Hiển thị ${startIdx} - ${endIdx} trong tổng số ${data.total} files`;
     document.getElementById("db-btn-prev").disabled = (data.page <= 1);
     document.getElementById("db-btn-next").disabled = (data.page * data.limit >= data.total);
 }

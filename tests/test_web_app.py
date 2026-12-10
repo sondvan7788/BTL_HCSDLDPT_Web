@@ -42,6 +42,31 @@ class TestVoiceRetrievalWebApp(unittest.TestCase):
         self.assertTrue(data_chart["success"])
         self.assertEqual(sum(data_chart["f0_distribution"]["counts"]), 1000)
 
+    def test_database_range_filters(self):
+        resp = self.client.get(
+            "/api/database/list?page=1&limit=20"
+            "&duration_min=5.2&duration_max=6.5"
+            "&f0_min=200&f0_max=220"
+            "&voiced_min=50&voiced_max=70"
+            "&centroid_min=1300&centroid_max=2100"
+        )
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.get_json()
+        self.assertTrue(payload["success"])
+        self.assertGreater(payload["total"], 0)
+        for item in payload["items"]:
+            self.assertGreaterEqual(item["duration_s"], 5.2)
+            self.assertLessEqual(item["duration_s"], 6.5)
+            self.assertGreaterEqual(item["pitch_f0_mean"], 200.0)
+            self.assertLessEqual(item["pitch_f0_mean"], 220.0)
+            self.assertGreaterEqual(item["voiced_pct"], 50.0)
+            self.assertLessEqual(item["voiced_pct"], 70.0)
+            self.assertGreaterEqual(item["spectral_centroid_mean"], 1300.0)
+            self.assertLessEqual(item["spectral_centroid_mean"], 2100.0)
+
+        resp_bad = self.client.get("/api/database/list?f0_min=abc")
+        self.assertEqual(resp_bad.status_code, 400)
+
     def test_search_matches_features5_database(self):
         self.assertTrue(self.sample_wav.exists(), f"Missing sample file: {self.sample_wav}")
         with open(self.sample_wav, "rb") as f:
