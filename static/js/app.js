@@ -551,7 +551,17 @@ function renderIngestPreview(data) {
     document.getElementById("ingest-meta-centroid").textContent = `${data.metadata.spectral_centroid} Hz`;
 
     document.getElementById("ingest-ecapa-norm").textContent = `L2 = ${data.emb_192d_norm}`;
-    document.getElementById("ingest-ecapa-preview").textContent = `[${data.emb_192d_preview.join(", ")}, ...]`;
+    const ecapaTbody = document.getElementById("ingest-ecapa-tbody");
+    ecapaTbody.innerHTML = "";
+    const embValues = data.emb_192d || data.emb_192d_preview || [];
+    embValues.forEach((val, idx) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+            <td class="py-1.5 px-3 text-slate-300">emb_${idx}</td>
+            <td class="py-1.5 px-3 text-right text-purple-300">${val}</td>
+        `;
+        ecapaTbody.appendChild(tr);
+    });
 
     const tbody = document.getElementById("ingest-features-tbody");
     tbody.innerHTML = "";

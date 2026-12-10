@@ -115,6 +115,7 @@ class TestVoiceRetrievalWebApp(unittest.TestCase):
             self.assertFalse(prep_data["already_exists"])
             self.assertEqual(len(prep_data["raw_29d"]), 29)
             self.assertEqual(len(prep_data["z_29d"]), 29)
+            self.assertEqual(len(prep_data["emb_192d"]), 192)
             self.assertEqual(len(prep_data["emb_192d_preview"]), 10)
 
             # Kiểm tra stream file đã chuẩn hóa

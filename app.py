@@ -262,6 +262,7 @@ def prepare_add_audio():
                 "feature_names": search_engine.feature_names,
                 "raw_29d": [round(float(v), 4) for v in raw_29d],
                 "z_29d": [round(float(v), 4) for v in z_29d],
+                "emb_192d": [round(float(v), 4) for v in emb_192d],
                 "emb_192d_preview": [round(float(v), 4) for v in emb_192d[:10]],
                 "emb_192d_norm": round(float(np.linalg.norm(emb_192d)), 4),
             },
