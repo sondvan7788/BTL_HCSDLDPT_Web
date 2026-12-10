@@ -245,8 +245,8 @@ function renderComparisonChart(query, results) {
     }
 
     const labels = ["Query File", ...results.map(r => `Top ${r.rank}`)];
-    const f0Data = [query.pitch_f0_mean, ...results.map(r => r.pitch_f0_mean)];
-    const centroidData = [query.spectral_centroid_mean, ...results.map(r => r.spectral_centroid_mean)];
+    const f0Data = [query.f0_mean ?? query.pitch_f0_mean ?? 0, ...results.map(r => r.pitch_f0_mean)];
+    const centroidData = [query.spectral_centroid ?? query.spectral_centroid_mean ?? 0, ...results.map(r => r.spectral_centroid_mean)];
 
     comparisonChartInstance = new Chart(ctx, {
         type: "bar",
@@ -335,6 +335,9 @@ async function loadDatabasePage(page) {
         const res = await fetch(`/api/database/list?${params.toString()}`);
         const data = await res.json();
         if (data.success) {
+            if (data.items.length === 0 && data.page > 1 && data.total > 0) {
+                return loadDatabasePage(Math.ceil(data.total / data.limit));
+            }
             renderDatabaseTable(data);
         }
     } catch (err) {

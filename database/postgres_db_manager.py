@@ -50,15 +50,23 @@ class PostgresDatabaseManager:
                 cur.execute("SELECT AVG(pitch_f0_mean) AS avg_f, MIN(pitch_f0_mean) AS min_f, MAX(pitch_f0_mean) AS max_f FROM acoustic_features_29d;")
                 f_row = cur.fetchone()
 
-                cur.execute("SELECT pg_size_pretty(pg_database_size('voice_multimedia_db')) AS db_size;")
+                cur.execute("SELECT pg_size_pretty(pg_database_size(current_database())) AS db_size;")
                 db_size = cur.fetchone()["db_size"]
 
         return {
             "engine": "PostgreSQL 18",
             "database_name": self.conn_params["dbname"],
             "num_files": num_files,
-            "duration": {"avg": round(d_row["avg_d"], 2), "min": round(d_row["min_d"], 2), "max": round(d_row["max_d"], 2)},
-            "pitch_f0": {"avg": round(f_row["avg_f"], 2), "min": round(f_row["min_f"], 2), "max": round(f_row["max_f"], 2)},
+            "duration": {
+                "avg": round(d_row["avg_d"] or 0.0, 2),
+                "min": round(d_row["min_d"] or 0.0, 2),
+                "max": round(d_row["max_d"] or 0.0, 2),
+            },
+            "pitch_f0": {
+                "avg": round(f_row["avg_f"] or 0.0, 2),
+                "min": round(f_row["min_f"] or 0.0, 2),
+                "max": round(f_row["max_f"] or 0.0, 2),
+            },
             "database_size": db_size
         }
 
@@ -118,7 +126,7 @@ class PostgresDatabaseManager:
         params.append(k)
 
         query_sql = f"""
-        SELECT a.file_id, a.file_name, a.duration_s,
+        SELECT a.file_id, a.file_name, a.file_path, a.duration_s, a.voiced_pct,
                f.pitch_f0_mean, f.spectral_centroid_mean,
                cosine_similarity_192(e.embedding_array, %s) AS similarity
         FROM audio_files a

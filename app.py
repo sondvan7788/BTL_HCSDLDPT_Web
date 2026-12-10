@@ -116,11 +116,14 @@ def search_audio():
     """
     try:
         top_k = int(request.form.get("top_k", 5))
-        f0_min = request.form.get("f0_min", None)
-        f0_max = request.form.get("f0_max", None)
+        f0_min_raw = (request.form.get("f0_min") or "").strip()
+        f0_max_raw = (request.form.get("f0_max") or "").strip()
         f0_filter = None
-        if f0_min and f0_max:
-            f0_filter = (float(f0_min), float(f0_max))
+        if f0_min_raw or f0_max_raw:
+            f0_filter = (
+                float(f0_min_raw) if f0_min_raw else None,
+                float(f0_max_raw) if f0_max_raw else None,
+            )
 
         if "file" not in request.files or request.files["file"].filename == "":
             return jsonify({"success": False, "error": "Vui lòng tải lên một tệp âm thanh hợp lệ (.wav, .mp3)!"}), 400
@@ -309,8 +312,6 @@ def confirm_add_audio():
 
         AUDIO_DIR.mkdir(parents=True, exist_ok=True)
         dest_wav = AUDIO_DIR / target_name
-        shutil.move(str(staged_wav), str(dest_wav))
-
         rel_path = f"{AUDIO_DIR.name}/{target_name}"
         inserted = db_manager.insert_audio_record(
             file_name=target_name,
@@ -321,6 +322,7 @@ def confirm_add_audio():
             emb_192d=emb_192d,
             feature_names=search_engine.feature_names,
         )
+        shutil.move(str(staged_wav), str(dest_wav))
         _cleanup_staging(staging_id)
 
         return jsonify({

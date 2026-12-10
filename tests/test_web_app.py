@@ -168,6 +168,23 @@ class TestVoiceRetrievalWebApp(unittest.TestCase):
         self.assertEqual(len(detail["z_29d"]), 29)
         self.assertEqual(len(detail["emb_192d"]), 192)
 
+        # Kiểm tra tìm kiếm hybrid chỉ truyền 1 đầu f0_min (tránh regression KeyError file_path / ignored filter)
+        resp_f0 = self.client.post(
+            "/api/search",
+            data={"file": (io.BytesIO(audio_bytes), self.sample_wav.name), "top_k": "3", "f0_min": "200"},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(resp_f0.status_code, 200)
+        f0_payload = resp_f0.get_json()
+        self.assertTrue(f0_payload["success"])
+        for item in f0_payload["data"]["top_results"]:
+            self.assertGreaterEqual(item["pitch_f0_mean"], 200.0)
+        f0_audio_url = f0_payload["data"]["query_info"].get("audio_url", "")
+        if f0_audio_url.startswith("/api/audio/upload/"):
+            uploaded_f0 = web_app.UPLOAD_DIR / f0_audio_url.rsplit("/", 1)[-1]
+            if uploaded_f0.exists():
+                uploaded_f0.unlink()
+
         # Kiểm tra F0 khớp với features5.xlsx (~213.0 Hz thay vì 215.98 Hz cũ)
         self.assertAlmostEqual(results[0]["pitch_f0_mean"], 213.0, delta=0.5)
 

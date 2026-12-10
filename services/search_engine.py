@@ -95,7 +95,7 @@ class VoiceSearchEngine:
                     # Lấy vector Z-Score 29D của ứng viên từ PostgreSQL để tính khoảng cách Euclid
                     cur.execute("SELECT * FROM acoustic_features_zscore_29d WHERE file_id = %s;", (file_id,))
                     z_row = cur.fetchone()
-                    cand_z29 = np.array([z_row[k] for k in z_row.keys() if k.startswith("z_")], dtype=np.float32)
+                    cand_z29 = np.array([z_row[f"z_{name}"] for name in self.feature_names], dtype=np.float32)
 
                     # Khoảng cách Euclid trên 29 thuộc tính Z-Score
                     d_euclid = float(np.linalg.norm(z_29d - cand_z29))
