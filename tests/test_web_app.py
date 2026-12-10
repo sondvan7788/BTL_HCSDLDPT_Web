@@ -72,6 +72,15 @@ class TestVoiceRetrievalWebApp(unittest.TestCase):
             if uploaded.exists():
                 uploaded.unlink()
 
+    def test_preprocess_audio_rms_normalization(self):
+        from services.feature_extractor import TARGET_RMS, preprocess_audio
+        import numpy as np
+
+        y = preprocess_audio(self.sample_wav)
+        self.assertIsNotNone(y)
+        rms = float(np.sqrt(np.mean(y ** 2)))
+        self.assertAlmostEqual(rms, TARGET_RMS, places=4)
+
 
 if __name__ == "__main__":
     unittest.main()

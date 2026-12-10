@@ -5,6 +5,7 @@ Trích xuất đặc trưng âm thanh cho truy vấn trực tuyến.
 Phần 29D tương thích với thuật toán NumPy/YIN trong TrichXuat_3.py;
 embedding ECAPA-TDNN được giữ nguyên để tương thích với cơ sở dữ liệu.
 """
+import os
 from pathlib import Path
 
 import librosa
@@ -13,7 +14,10 @@ import torch
 import torch.nn.functional as F
 
 SR = 16000
+TARGET_SR = SR
 TARGET_RMS = 0.1
+RAW_DIR = r"C:\K1N4\DPT\TongHop\1\clips"
+PROCESSED_DIR = r"C:\K1N4\DPT\TongHop\1\ChuanHoa"
 N_FFT = 512
 FRAME_LEN = 400
 HOP = 160
@@ -37,6 +41,53 @@ FEATURE_NAMES = (
         "zero_crossing_rate_mean",
     ]
 )
+
+
+def preprocess_audio(file_path, target_sr=TARGET_SR, target_rms=TARGET_RMS, raise_on_error=False):
+    """Nạp file âm thanh về Mono, 16 kHz và chuẩn hóa âm lượng (RMS Normalization)."""
+    try:
+        y, _ = librosa.load(str(file_path), sr=target_sr, mono=True)
+        if len(y) == 0:
+            if raise_on_error:
+                raise ValueError(f"File âm thanh rỗng hoặc không giải mã được: {file_path}")
+            return None
+
+        rms = np.sqrt(np.mean(y ** 2))
+        if rms > 0:
+            y_normalized = y * (target_rms / rms)
+        else:
+            y_normalized = y
+        return y_normalized
+    except Exception as e:
+        if raise_on_error:
+            raise
+        print(f"\n[Lỗi] Không xử lý được file {file_path}: {e}")
+        return None
+
+
+def preprocess_directory(raw_dir=RAW_DIR, processed_dir=PROCESSED_DIR, target_sr=TARGET_SR, target_rms=TARGET_RMS):
+    """Chuẩn hóa hàng loạt file .mp3 trong raw_dir và lưu thành .wav PCM 16-bit vào processed_dir."""
+    import soundfile as sf
+    from tqdm import tqdm
+
+    os.makedirs(processed_dir, exist_ok=True)
+    raw_files = sorted(
+        p for p in Path(raw_dir).iterdir()
+        if p.is_file() and p.suffix.lower() == ".mp3"
+    )
+    print(f"Bắt đầu xử lý {len(raw_files)} file .mp3...")
+
+    success_count = 0
+    for file_path in tqdm(raw_files):
+        save_name = f"{file_path.stem}.wav"
+        save_path = Path(processed_dir) / save_name
+        audio_clean = preprocess_audio(file_path, target_sr=target_sr, target_rms=target_rms)
+        if audio_clean is not None:
+            sf.write(str(save_path), audio_clean, target_sr, subtype="PCM_16")
+            success_count += 1
+
+    print(f"\nHoàn tất! Đã lưu {success_count} file vào thư mục: '{processed_dir}'")
+    return success_count
 
 
 def frame_signal(y, frame_length, hop_length, center=True, pad_mode="constant"):
@@ -280,13 +331,9 @@ class FeatureExtractor:
 
     def load_audio(self, audio_path, peak_norm=False):
         """Decode to mono/16 kHz and match ChuanHoa.py's RMS normalization."""
-        y, _ = librosa.load(str(audio_path), sr=SR, mono=True)
-        if y.size == 0:
-            raise ValueError(f"File âm thanh rỗng hoặc không giải mã được: {audio_path}")
-
-        rms = np.sqrt(np.mean(y ** 2))
-        if rms > 0:
-            y = y * (TARGET_RMS / rms)
+        y = preprocess_audio(
+            audio_path, target_sr=SR, target_rms=TARGET_RMS, raise_on_error=True
+        )
 
         if peak_norm:
             peak = np.max(np.abs(y))
