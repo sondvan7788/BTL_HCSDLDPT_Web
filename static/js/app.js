@@ -4,6 +4,8 @@ let selectedFile = null;
 let ingestSelectedFile = null;
 let ingestStagingId = null;
 let lastSearchData = null;
+let editingFileId = null;
+let deletingFileId = null;
 let comparisonChartInstance = null;
 let f0ChartInstance = null;
 let durationChartInstance = null;
@@ -380,6 +382,18 @@ function renderDatabaseTable(data) {
                     <i class="fa-solid fa-table-list"></i>
                     <span>Xem 29D + 192D</span>
                 </button>
+            </td>
+            <td class="py-2.5 px-3 text-center">
+                <div class="inline-flex items-center space-x-1.5">
+                    <button onclick='openEditModal(${item.file_id}, ${JSON.stringify(item.file_name)})' class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-amber-500/20 border border-slate-700 hover:border-amber-500/40 text-amber-300 text-[11px] font-semibold inline-flex items-center space-x-1 transition-colors" title="Sửa file">
+                        <i class="fa-solid fa-pen"></i>
+                        <span>Sửa</span>
+                    </button>
+                    <button onclick='openDeleteModal(${item.file_id}, ${JSON.stringify(item.file_name)})' class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-red-500/20 border border-slate-700 hover:border-red-500/40 text-red-400 text-[11px] font-semibold inline-flex items-center space-x-1 transition-colors" title="Xóa file">
+                        <i class="fa-solid fa-trash"></i>
+                        <span>Xóa</span>
+                    </button>
+                </div>
             </td>
         `;
         tbody.appendChild(tr);
@@ -772,5 +786,118 @@ function closeFeatureModal() {
 }
 
 document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") closeFeatureModal();
+    if (e.key === "Escape") {
+        closeFeatureModal();
+        closeEditModal();
+        closeDeleteModal();
+    }
 });
+
+// ====================================================================
+// SỬA & XÓA FILE ÂM THANH TRONG CSDL (TAB 2)
+// ====================================================================
+function openEditModal(fileId, fileName) {
+    editingFileId = fileId;
+    document.getElementById("edit-file-name").value = fileName;
+    document.getElementById("edit-replacement-file").value = "";
+    const errEl = document.getElementById("edit-modal-error");
+    errEl.classList.add("hidden");
+    errEl.textContent = "";
+    document.getElementById("edit-audio-modal").classList.remove("hidden");
+}
+
+function closeEditModal() {
+    editingFileId = null;
+    const modal = document.getElementById("edit-audio-modal");
+    if (modal) modal.classList.add("hidden");
+}
+
+async function submitEditAudio() {
+    if (!editingFileId) return;
+    const newName = document.getElementById("edit-file-name").value.trim();
+    const replacementInput = document.getElementById("edit-replacement-file");
+    const errEl = document.getElementById("edit-modal-error");
+    const btn = document.getElementById("btn-save-edit");
+
+    errEl.classList.add("hidden");
+    btn.disabled = true;
+    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span>Đang lưu...</span>`;
+
+    try {
+        let res;
+        if (replacementInput.files.length > 0) {
+            const formData = new FormData();
+            formData.append("file_name", newName);
+            formData.append("file", replacementInput.files[0]);
+            res = await fetch(`/api/database/update/${editingFileId}`, { method: "PUT", body: formData });
+        } else {
+            res = await fetch(`/api/database/update/${editingFileId}`, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ file_name: newName }),
+            });
+        }
+
+        const payload = await res.json();
+        if (!payload.success) {
+            errEl.textContent = payload.error || "Không thể cập nhật file âm thanh.";
+            errEl.classList.remove("hidden");
+            return;
+        }
+
+        closeEditModal();
+        loadDatabaseStats();
+        loadDatabasePage(currentDbPage);
+    } catch (err) {
+        errEl.textContent = `Lỗi kết nối: ${err.message}`;
+        errEl.classList.remove("hidden");
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = `<i class="fa-solid fa-floppy-disk"></i><span>Lưu thay đổi</span>`;
+    }
+}
+
+function openDeleteModal(fileId, fileName) {
+    deletingFileId = fileId;
+    document.getElementById("delete-file-label").textContent = `#${fileId} (${fileName})`;
+    const errEl = document.getElementById("delete-modal-error");
+    errEl.classList.add("hidden");
+    errEl.textContent = "";
+    document.getElementById("delete-audio-modal").classList.remove("hidden");
+}
+
+function closeDeleteModal() {
+    deletingFileId = null;
+    const modal = document.getElementById("delete-audio-modal");
+    if (modal) modal.classList.add("hidden");
+}
+
+async function submitDeleteAudio() {
+    if (!deletingFileId) return;
+    const errEl = document.getElementById("delete-modal-error");
+    const btn = document.getElementById("btn-confirm-delete");
+
+    errEl.classList.add("hidden");
+    btn.disabled = true;
+    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span>Đang xóa...</span>`;
+
+    try {
+        const res = await fetch(`/api/database/delete/${deletingFileId}`, { method: "DELETE" });
+        const payload = await res.json();
+        if (!payload.success) {
+            errEl.textContent = payload.error || "Không thể xóa file âm thanh.";
+            errEl.classList.remove("hidden");
+            return;
+        }
+
+        closeDeleteModal();
+        loadDatabaseStats();
+        loadDatabasePage(currentDbPage);
+    } catch (err) {
+        errEl.textContent = `Lỗi kết nối: ${err.message}`;
+        errEl.classList.remove("hidden");
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = `<i class="fa-solid fa-trash"></i><span>Xóa vĩnh viễn</span>`;
+    }
+}

@@ -457,6 +457,97 @@ def get_database_detail(file_id):
         return jsonify({"success": False, "error": str(e)}), 500
 
 
+@app.route("/api/database/update/<int:file_id>", methods=["PUT"])
+def update_database_record(file_id):
+    """Sửa tên file âm thanh hoặc thay thế file âm thanh mới (chuẩn hóa + trích xuất lại)."""
+    temp_raw_path = None
+    try:
+        existing = db_manager.get_audio_detail(file_id)
+        if not existing:
+            return jsonify({"success": False, "error": f"Không tìm thấy file_id={file_id}"}), 404
+
+        old_name = existing["file_name"]
+        if request.content_type and "multipart/form-data" in request.content_type:
+            raw_name = request.form.get("file_name", "").strip()
+            upload_file = request.files.get("file")
+        else:
+            body = request.get_json(silent=True) or {}
+            raw_name = str(body.get("file_name", "")).strip()
+            upload_file = None
+
+        target_name = _sanitize_wav_filename(raw_name) if raw_name else old_name
+        if target_name != old_name and db_manager.file_exists(target_name):
+            return jsonify({
+                "success": False,
+                "error": f"Tên file '{target_name}' đã tồn tại trong CSDL.",
+            }), 409
+
+        AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+        old_wav = AUDIO_DIR / old_name
+        dest_wav = AUDIO_DIR / target_name
+        rel_path = f"{AUDIO_DIR.name}/{target_name}"
+
+        if upload_file and upload_file.filename:
+            ext = Path(upload_file.filename).suffix or ".wav"
+            temp_raw_path = STAGING_DIR / f"edit_{uuid.uuid4().hex[:12]}{ext}"
+            upload_file.save(str(temp_raw_path))
+
+            extract_res = search_engine.extractor.extract_file(
+                audio_path=temp_raw_path,
+                scaler_mu=search_engine.mu,
+                scaler_sigma=search_engine.sigma,
+            )
+            sf.write(str(dest_wav), extract_res["audio_signal"], 16000, subtype="PCM_16")
+            if target_name != old_name and old_wav.exists():
+                old_wav.unlink()
+
+            updated = db_manager.update_audio_record(
+                file_id=file_id,
+                new_file_name=target_name,
+                new_file_path=rel_path,
+                metadata=extract_res["metadata"],
+                raw_29d=extract_res["raw_29d"],
+                z_29d=extract_res["z_29d"],
+                emb_192d=extract_res["emb_192d"],
+                feature_names=search_engine.feature_names,
+            )
+        else:
+            if target_name != old_name and old_wav.exists():
+                old_wav.rename(dest_wav)
+            updated = db_manager.update_audio_record(
+                file_id=file_id,
+                new_file_name=target_name,
+                new_file_path=rel_path,
+            )
+
+        return jsonify({
+            "success": True,
+            "data": {**updated, "audio_url": f"/api/audio/{target_name}"},
+        })
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+    finally:
+        if temp_raw_path and temp_raw_path.exists():
+            temp_raw_path.unlink()
+
+
+@app.route("/api/database/delete/<int:file_id>", methods=["DELETE"])
+def delete_database_record(file_id):
+    """Xóa bản ghi âm thanh khỏi PostgreSQL và xóa file .wav tương ứng."""
+    try:
+        deleted = db_manager.delete_audio_record(file_id)
+        if not deleted:
+            return jsonify({"success": False, "error": f"Không tìm thấy file_id={file_id}"}), 404
+
+        wav_path = AUDIO_DIR / deleted["file_name"]
+        if wav_path.exists():
+            wav_path.unlink()
+
+        return jsonify({"success": True, "data": deleted})
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
 @app.route("/api/database/chart_data", methods=["GET"])
 def get_chart_data():
     """Lấy dữ liệu biểu đồ phân bố cho tab Thống kê."""

@@ -67,6 +67,71 @@ class TestVoiceRetrievalWebApp(unittest.TestCase):
         resp_bad = self.client.get("/api/database/list?f0_min=abc")
         self.assertEqual(resp_bad.status_code, 400)
 
+    def test_update_and_delete_audio_record(self):
+        orig_name = "test_crud_orig.wav"
+        renamed_name = "test_crud_renamed.wav"
+        orig_path = web_app.AUDIO_DIR / orig_name
+        renamed_path = web_app.AUDIO_DIR / renamed_name
+
+        # Dọn trước nếu còn sót
+        for name, p in ((orig_name, orig_path), (renamed_name, renamed_path)):
+            with web_app.db_manager.get_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("DELETE FROM audio_files WHERE file_name = %s;", (name,))
+                conn.commit()
+            if p.exists():
+                p.unlink()
+
+        try:
+            with open(self.sample_wav, "rb") as f:
+                audio_bytes = f.read()
+
+            # 1. Thêm bản ghi tạm qua prepare_add + confirm_add
+            prep = self.client.post(
+                "/api/database/prepare_add",
+                data={"file": (io.BytesIO(audio_bytes), self.sample_wav.name), "file_name": orig_name},
+                content_type="multipart/form-data",
+            ).get_json()["data"]
+            conf_resp = self.client.post(
+                "/api/database/confirm_add",
+                json={"staging_id": prep["staging_id"], "file_name": orig_name},
+            )
+            self.assertEqual(conf_resp.status_code, 201)
+            file_id = conf_resp.get_json()["data"]["file_id"]
+
+            # 2. Đổi tên (rename only)
+            upd_resp = self.client.put(
+                f"/api/database/update/{file_id}",
+                json={"file_name": renamed_name},
+            )
+            self.assertEqual(upd_resp.status_code, 200)
+            self.assertFalse(orig_path.exists())
+            self.assertTrue(renamed_path.exists())
+            self.assertTrue(web_app.db_manager.file_exists(renamed_name))
+
+            # 3. Thay thế file âm thanh mới (multipart)
+            upd_file_resp = self.client.put(
+                f"/api/database/update/{file_id}",
+                data={"file": (io.BytesIO(audio_bytes), self.sample_wav.name), "file_name": renamed_name},
+                content_type="multipart/form-data",
+            )
+            self.assertEqual(upd_file_resp.status_code, 200)
+            self.assertTrue(renamed_path.exists())
+
+            # 4. Xóa bản ghi
+            del_resp = self.client.delete(f"/api/database/delete/{file_id}")
+            self.assertEqual(del_resp.status_code, 200)
+            self.assertFalse(renamed_path.exists())
+            self.assertFalse(web_app.db_manager.file_exists(renamed_name))
+        finally:
+            for name, p in ((orig_name, orig_path), (renamed_name, renamed_path)):
+                with web_app.db_manager.get_connection() as conn:
+                    with conn.cursor() as cur:
+                        cur.execute("DELETE FROM audio_files WHERE file_name = %s;", (name,))
+                    conn.commit()
+                if p.exists():
+                    p.unlink()
+
     def test_search_matches_features5_database(self):
         self.assertTrue(self.sample_wav.exists(), f"Missing sample file: {self.sample_wav}")
         with open(self.sample_wav, "rb") as f:

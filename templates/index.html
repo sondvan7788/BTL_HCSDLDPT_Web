@@ -318,6 +318,7 @@
                                 <th class="py-3 px-3">Trọng tâm phổ</th>
                                 <th class="py-3 px-3 text-center">Nghe thử</th>
                                 <th class="py-3 px-3 text-center">Đặc trưng</th>
+                                <th class="py-3 px-3 text-center">Thao tác</th>
                             </tr>
                         </thead>
                         <tbody id="db-table-body" class="divide-y divide-slate-800 text-slate-200">
@@ -634,6 +635,74 @@
             <div class="flex justify-end pt-2 border-t border-slate-800">
                 <button onclick="closeFeatureModal()" class="px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold">
                     Đóng
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Sửa File Âm Thanh -->
+    <div id="edit-audio-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4" onclick="if(event.target === this) closeEditModal()">
+        <div class="glass-card w-full max-w-md rounded-2xl border border-slate-700 p-5 space-y-4 shadow-2xl">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                <h3 class="text-sm font-bold text-white flex items-center space-x-2">
+                    <i class="fa-solid fa-pen-to-square text-amber-400"></i>
+                    <span>Sửa thông tin file âm thanh</span>
+                </h3>
+                <button onclick="closeEditModal()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <div class="space-y-3">
+                <div>
+                    <label for="edit-file-name" class="block text-xs text-slate-400 font-medium mb-1">Tên file (.wav)</label>
+                    <input type="text" id="edit-file-name" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-indigo-500">
+                </div>
+                <div>
+                    <label for="edit-replacement-file" class="block text-xs text-slate-400 font-medium mb-1">Thay thế file âm thanh mới (tùy chọn)</label>
+                    <input type="file" id="edit-replacement-file" accept=".wav,.mp3,audio/*" class="w-full text-xs text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-800 file:text-indigo-300 hover:file:bg-slate-700">
+                    <p class="text-[11px] text-slate-500 mt-1">Nếu chọn file mới, hệ thống sẽ tự chuẩn hóa 16 kHz và trích xuất lại 29D + 192D.</p>
+                </div>
+                <div id="edit-modal-error" class="hidden text-xs rounded-xl px-3 py-2 border border-red-500/40 bg-red-500/10 text-red-300"></div>
+            </div>
+
+            <div class="flex justify-end space-x-2 pt-2 border-t border-slate-800">
+                <button onclick="closeEditModal()" class="px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold">
+                    Hủy
+                </button>
+                <button id="btn-save-edit" onclick="submitEditAudio()" class="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center space-x-1.5">
+                    <i class="fa-solid fa-floppy-disk"></i>
+                    <span>Lưu thay đổi</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Xác Nhận Xóa File Âm Thanh -->
+    <div id="delete-audio-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4" onclick="if(event.target === this) closeDeleteModal()">
+        <div class="glass-card w-full max-w-md rounded-2xl border border-slate-700 p-5 space-y-4 shadow-2xl">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                <h3 class="text-sm font-bold text-red-400 flex items-center space-x-2">
+                    <i class="fa-solid fa-triangle-exclamation"></i>
+                    <span>Xác nhận xóa file âm thanh</span>
+                </h3>
+                <button onclick="closeDeleteModal()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <p class="text-xs text-slate-300 leading-relaxed">
+                Bạn có chắc chắn muốn xóa file <strong id="delete-file-label" class="text-white font-mono"></strong> khỏi kho âm thanh và cơ sở dữ liệu PostgreSQL? Thao tác này không thể hoàn tác.
+            </p>
+            <div id="delete-modal-error" class="hidden text-xs rounded-xl px-3 py-2 border border-red-500/40 bg-red-500/10 text-red-300"></div>
+
+            <div class="flex justify-end space-x-2 pt-2 border-t border-slate-800">
+                <button onclick="closeDeleteModal()" class="px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold">
+                    Hủy
+                </button>
+                <button id="btn-confirm-delete" onclick="submitDeleteAudio()" class="px-4 py-1.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-semibold flex items-center space-x-1.5">
+                    <i class="fa-solid fa-trash"></i>
+                    <span>Xóa vĩnh viễn</span>
                 </button>
             </div>
         </div>

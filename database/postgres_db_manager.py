@@ -214,3 +214,88 @@ class PostgresDatabaseManager:
             conn.commit()
 
         return {"file_id": file_id, "file_name": file_name, "file_path": file_path}
+
+    def update_audio_record(
+        self,
+        file_id,
+        new_file_name,
+        new_file_path,
+        metadata=None,
+        raw_29d=None,
+        z_29d=None,
+        emb_192d=None,
+        feature_names=None,
+    ):
+        """Cập nhật tên/đường dẫn file và (tùy chọn) ghi đè đặc trưng mới vào PostgreSQL."""
+        with self.get_connection() as conn:
+            with conn.cursor() as cur:
+                if metadata is not None and raw_29d is not None and z_29d is not None and emb_192d is not None:
+                    raw_arr = np.asarray(raw_29d, dtype=np.float32)
+                    z_arr = np.asarray(z_29d, dtype=np.float32)
+                    vec_192 = np.asarray(emb_192d, dtype=np.float32)
+                    if len(feature_names) != 29 or raw_arr.shape != (29,) or z_arr.shape != (29,):
+                        raise ValueError("Vector đặc trưng 29D không hợp lệ.")
+                    if vec_192.shape != (192,):
+                        raise ValueError("Vector ECAPA 192D không hợp lệ.")
+
+                    cur.execute(
+                        """UPDATE audio_files
+                           SET file_name = %s, file_path = %s, duration_s = %s, voiced_pct = %s, sample_rate = %s
+                           WHERE file_id = %s RETURNING file_id;""",
+                        (
+                            new_file_name,
+                            new_file_path,
+                            float(metadata["duration_s"]),
+                            float(metadata["voiced_pct"]),
+                            int(metadata.get("sample_rate", 16000)),
+                            file_id,
+                        ),
+                    )
+                    if not cur.fetchone():
+                        return None
+
+                    set_raw = ", ".join(f"{col} = %s" for col in feature_names)
+                    cur.execute(
+                        f"UPDATE acoustic_features_29d SET {set_raw} WHERE file_id = %s;",
+                        [float(x) for x in raw_arr] + [file_id],
+                    )
+
+                    set_z = ", ".join(f"z_{col} = %s" for col in feature_names)
+                    cur.execute(
+                        f"UPDATE acoustic_features_zscore_29d SET {set_z} WHERE file_id = %s;",
+                        [float(x) for x in z_arr] + [file_id],
+                    )
+
+                    vec_list = [float(x) for x in vec_192]
+                    bytea_val = psycopg2.Binary(vec_192.tobytes())
+                    l2_norm = float(np.linalg.norm(vec_192))
+                    cur.execute(
+                        """UPDATE ecapa_features_192d
+                           SET embedding_array = %s, embedding_bytea = %s, norm_l2 = %s
+                           WHERE file_id = %s;""",
+                        (vec_list, bytea_val, l2_norm, file_id),
+                    )
+                else:
+                    cur.execute(
+                        """UPDATE audio_files
+                           SET file_name = %s, file_path = %s
+                           WHERE file_id = %s RETURNING file_id;""",
+                        (new_file_name, new_file_path, file_id),
+                    )
+                    if not cur.fetchone():
+                        return None
+            conn.commit()
+
+        return {"file_id": file_id, "file_name": new_file_name, "file_path": new_file_path}
+
+    def delete_audio_record(self, file_id):
+        """Xóa bản ghi âm thanh khỏi PostgreSQL (CASCADE sang các bảng đặc trưng)."""
+        with self.get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "DELETE FROM audio_files WHERE file_id = %s RETURNING file_id, file_name;",
+                    (file_id,),
+                )
+                row = cur.fetchone()
+            conn.commit()
+        return dict(row) if row else None
