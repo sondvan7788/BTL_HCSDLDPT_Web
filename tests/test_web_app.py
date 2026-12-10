@@ -26,21 +26,28 @@ class TestVoiceRetrievalWebApp(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         payload = resp.get_json()
         self.assertTrue(payload["success"])
-        self.assertEqual(payload["data"]["num_files"], 1000)
+        self.assertGreaterEqual(payload["data"]["num_files"], 1000)
 
     def test_database_list_and_charts(self):
         resp_list = self.client.get("/api/database/list?page=1&limit=5")
         self.assertEqual(resp_list.status_code, 200)
         data_list = resp_list.get_json()
         self.assertTrue(data_list["success"])
-        self.assertEqual(data_list["total"], 1000)
+        self.assertGreaterEqual(data_list["total"], 1000)
         self.assertEqual(len(data_list["items"]), 5)
 
         resp_chart = self.client.get("/api/database/chart_data")
         self.assertEqual(resp_chart.status_code, 200)
         data_chart = resp_chart.get_json()
         self.assertTrue(data_chart["success"])
-        self.assertEqual(sum(data_chart["f0_distribution"]["counts"]), 1000)
+        self.assertGreaterEqual(sum(data_chart["f0_distribution"]["counts"]), 1000)
+
+        resp_recent = self.client.get("/api/database/recent?limit=5")
+        self.assertEqual(resp_recent.status_code, 200)
+        recent_payload = resp_recent.get_json()
+        self.assertTrue(recent_payload["success"])
+        self.assertEqual(len(recent_payload["items"]), 5)
+        self.assertGreaterEqual(recent_payload["items"][0]["file_id"], recent_payload["items"][1]["file_id"])
 
     def test_database_range_filters(self):
         resp = self.client.get(

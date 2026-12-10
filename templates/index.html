@@ -253,10 +253,30 @@
         <!-- TAB 2: KHÁM PHÁ CSDL (DATABASE EXPLORER) -->
         <!-- ==================================================================== -->
         <section id="tab-explorer" class="hidden space-y-4">
+            <!-- File âm thanh mới thêm gần đây -->
+            <div class="glass-card rounded-2xl p-5 border border-emerald-500/20 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-sm font-bold text-white flex items-center space-x-2">
+                            <i class="fa-solid fa-clock-rotate-left text-emerald-400"></i>
+                            <span>File âm thanh mới thêm gần đây</span>
+                        </h3>
+                        <p class="text-[11px] text-slate-400">Hiển thị 5 bản ghi mới nhất theo thời gian thêm vào PostgreSQL</p>
+                    </div>
+                    <button onclick="loadRecentAudioFiles()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold flex items-center space-x-1.5">
+                        <i class="fa-solid fa-rotate"></i>
+                        <span>Làm mới</span>
+                    </button>
+                </div>
+                <div id="recent-audio-list" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
+                    <!-- Dynamic recent cards -->
+                </div>
+            </div>
+
             <div class="glass-card rounded-2xl p-5 border border-slate-800 space-y-4">
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
-                        <h2 class="text-base font-bold text-white">Kho Dữ Liệu 1,000 Giọng Nói Phụ Nữ (PostgreSQL)</h2>
+                        <h2 class="text-base font-bold text-white">Kho Dữ Liệu <span id="explorer-heading-count">1,000</span> Giọng Nói Phụ Nữ (PostgreSQL)</h2>
                         <p class="text-xs text-slate-400">Quản trị toàn vẹn trên database <code class="text-indigo-300">voice_multimedia_db</code></p>
                     </div>
                     <div class="flex items-center space-x-2">

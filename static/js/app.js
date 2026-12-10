@@ -15,6 +15,7 @@ document.addEventListener("DOMContentLoaded", () => {
     initDropZone();
     initIngestDropZone();
     loadDatabaseStats();
+    loadRecentAudioFiles();
     loadDatabasePage(1);
 });
 
@@ -350,6 +351,49 @@ function resetDbFilters() {
     loadDatabasePage(1);
 }
 
+async function loadRecentAudioFiles() {
+    const container = document.getElementById("recent-audio-list");
+    if (!container) return;
+    try {
+        const res = await fetch("/api/database/recent?limit=5");
+        const payload = await res.json();
+        if (!payload.success) return;
+
+        container.innerHTML = "";
+        (payload.items || []).forEach(item => {
+            const card = document.createElement("div");
+            card.className = "rounded-xl bg-slate-900/70 border border-slate-800 p-3 space-y-2 flex flex-col justify-between";
+            card.innerHTML = `
+                <div class="space-y-1">
+                    <div class="flex items-center justify-between gap-1 text-[11px]">
+                        <span class="font-mono text-emerald-400 font-bold">#${item.file_id}</span>
+                        <span class="text-slate-500 font-mono truncate">${item.created_at}</span>
+                    </div>
+                    <p class="text-xs font-semibold text-white truncate" title="${item.file_name}">${item.file_name}</p>
+                    <p class="text-[11px] text-slate-400 font-mono">${item.duration_s}s • F0: ${item.pitch_f0_mean} Hz</p>
+                </div>
+                <audio controls src="${item.audio_url}" class="w-full h-7"></audio>
+                <div class="flex items-center justify-between gap-1 pt-1 border-t border-slate-800/80">
+                    <button onclick="openDbFeatureModal(${item.file_id})" class="px-2 py-1 rounded bg-slate-800 hover:bg-indigo-600/30 text-indigo-300 text-[10px] font-semibold">
+                        29D+192D
+                    </button>
+                    <div class="flex items-center space-x-1">
+                        <button onclick='openEditModal(${item.file_id}, ${JSON.stringify(item.file_name)})' class="px-2 py-1 rounded bg-slate-800 hover:bg-amber-500/20 text-amber-300 text-[10px] font-semibold">
+                            Sửa
+                        </button>
+                        <button onclick='openDeleteModal(${item.file_id}, ${JSON.stringify(item.file_name)})' class="px-2 py-1 rounded bg-slate-800 hover:bg-red-500/20 text-red-400 text-[10px] font-semibold">
+                            Xóa
+                        </button>
+                    </div>
+                </div>
+            `;
+            container.appendChild(card);
+        });
+    } catch (err) {
+        console.error("Lỗi tải file mới thêm:", err);
+    }
+}
+
 function handleDbSearch(e) {
     if (e.key === "Enter") {
         loadDatabasePage(1);
@@ -427,6 +471,9 @@ async function loadDatabaseStats() {
 
             const tabCountEl = document.getElementById("tab-explorer-count");
             if (tabCountEl) tabCountEl.textContent = countStr;
+
+            const headingCountEl = document.getElementById("explorer-heading-count");
+            if (headingCountEl) headingCountEl.textContent = countStr;
 
             document.getElementById("analytics-avg-dur").textContent = `${s.duration.avg} s`;
             const durRangeEl = document.getElementById("analytics-dur-range");
@@ -681,6 +728,7 @@ async function confirmAddAudio() {
         banner.classList.remove("hidden");
 
         loadDatabaseStats();
+        loadRecentAudioFiles();
         loadDatabasePage(1);
     } catch (err) {
         setIngestStatus(`Lỗi khi lưu vào CSDL: ${err.message}`, true);
@@ -847,6 +895,7 @@ async function submitEditAudio() {
 
         closeEditModal();
         loadDatabaseStats();
+        loadRecentAudioFiles();
         loadDatabasePage(currentDbPage);
     } catch (err) {
         errEl.textContent = `Lỗi kết nối: ${err.message}`;
@@ -892,6 +941,7 @@ async function submitDeleteAudio() {
 
         closeDeleteModal();
         loadDatabaseStats();
+        loadRecentAudioFiles();
         loadDatabasePage(currentDbPage);
     } catch (err) {
         errEl.textContent = `Lỗi kết nối: ${err.message}`;

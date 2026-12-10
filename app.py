@@ -423,6 +423,42 @@ def list_database():
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
 
+@app.route("/api/database/recent", methods=["GET"])
+def get_recent_database_files():
+    """Lấy danh sách các file âm thanh mới thêm gần đây nhất."""
+    try:
+        limit = min(max(int(request.args.get("limit", 5)), 1), 20)
+        with db_manager.get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """SELECT a.file_id, a.file_name, a.duration_s, a.voiced_pct, a.created_at,
+                              f.pitch_f0_mean, f.spectral_centroid_mean
+                       FROM audio_files a
+                       JOIN acoustic_features_29d f ON a.file_id = f.file_id
+                       ORDER BY a.created_at DESC, a.file_id DESC
+                       LIMIT %s;""",
+                    (limit,),
+                )
+                rows = cur.fetchall()
+
+        items = [
+            {
+                "file_id": r["file_id"],
+                "file_name": r["file_name"],
+                "duration_s": round(r["duration_s"], 2),
+                "voiced_pct": round(r["voiced_pct"], 2),
+                "pitch_f0_mean": round(r["pitch_f0_mean"], 2),
+                "spectral_centroid_mean": round(r["spectral_centroid_mean"], 1),
+                "created_at": r["created_at"].strftime("%d/%m/%Y %H:%M:%S") if r["created_at"] else "",
+                "audio_url": f"/api/audio/{r['file_name']}",
+            }
+            for r in rows
+        ]
+        return jsonify({"success": True, "items": items})
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
 @app.route("/api/database/detail/<int:file_id>", methods=["GET"])
 def get_database_detail(file_id):
     """Lấy đầy đủ vector 29D (raw + z-score) và ECAPA 192D cho 1 bản ghi trong CSDL."""
