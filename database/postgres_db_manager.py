@@ -199,6 +199,7 @@ class PostgresDatabaseManager:
         if len(feature_names) != 29 or z_arr.shape != (29,) or emb_arr.shape != (192,):
             raise ValueError("Vector truy vấn 29D hoặc 192D không hợp lệ.")
 
+        # Chuẩn hóa L2 cả vector 29D Z-Score và vector 192D về cùng độ dài đơn vị = 1.0
         z_norm = float(np.linalg.norm(z_arr))
         z_unit = (z_arr / z_norm).tolist() if z_norm > 0 else [0.0] * 29
         emb_norm = float(np.linalg.norm(emb_arr))
@@ -213,6 +214,7 @@ class PostgresDatabaseManager:
 
         alpha = float(alpha)
         beta = 1.0 - alpha
+        # Tính Cosine_29D, Cosine_192D trong CTE rồi xếp hạng theo điểm kết hợp 221D
         cte_sql = f"""
         WITH scored AS (
             SELECT a.file_id, a.file_name, a.file_path, a.duration_s, a.voiced_pct,
@@ -291,6 +293,7 @@ class PostgresDatabaseManager:
         bytea_val = psycopg2.Binary(vec_192.tobytes())
         l2_norm = float(np.linalg.norm(vec_192))
 
+        # Ghi đồng bộ 4 bảng (audio_files -> 29D raw -> 29D Z-Score -> ECAPA 192D) trong 1 transaction
         with self.get_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute(

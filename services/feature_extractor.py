@@ -93,6 +93,7 @@ def preprocess_directory(raw_dir=RAW_DIR, processed_dir=PROCESSED_DIR, target_sr
 def frame_signal(y, frame_length, hop_length, center=True, pad_mode="constant"):
     """Chia tín hiệu 1D thành các khung chồng lấn có độ dài frame_length và bước nhảy hop_length."""
     y = np.asarray(y, dtype=np.float64)
+    # Bù biên hai đầu để tâm khung đầu/cuối trùng với rìa tín hiệu
     if center:
         left = frame_length // 2
         right = frame_length // 2
@@ -103,9 +104,11 @@ def frame_signal(y, frame_length, hop_length, center=True, pad_mode="constant"):
         else:
             y = np.pad(y, (left, right), mode="constant")
 
+    # Đảm bảo tín hiệu đủ dài cho ít nhất 1 khung
     if len(y) < frame_length:
         y = np.pad(y, (0, frame_length - len(y)))
 
+    # Dùng stride để cắt khung nhanh mà không lặp thủ công
     n_frames = 1 + (len(y) - frame_length) // hop_length
     shape = (n_frames, frame_length)
     strides = (y.strides[0] * hop_length, y.strides[0])
@@ -122,6 +125,7 @@ def hamming_window(length):
 
 def stft_magnitude(y, n_fft=N_FFT, frame_length=FRAME_LEN, hop_length=HOP):
     """Tính phổ biên độ STFT bằng FFT trên các khung tín hiệu đã nhân cửa sổ Hamming."""
+    # Đặt cửa sổ Hamming 400 mẫu vào giữa khung FFT 512 điểm (zero-padding hai đầu)
     frames = frame_signal(y, n_fft, hop_length, center=True, pad_mode="constant")
     win = hamming_window(frame_length)
     window = np.zeros(n_fft, dtype=np.float64)
@@ -198,6 +202,7 @@ def pre_emphasis(y, coef=PREEMPH):
 
 def extract_mfcc(y):
     """Trích xuất 12 hệ số MFCC (C1-C12, bỏ C0) qua các khung thời gian."""
+    # Bước 1: Tiền nhấn mạnh & cắt khung tín hiệu
     x = pre_emphasis(y) if USE_PREEMPHASIS else np.asarray(y, dtype=np.float64)
     frames = frame_signal(x, N_FFT, HOP, center=True, pad_mode="constant")
     win = hamming_window(FRAME_LEN)
@@ -205,10 +210,13 @@ def extract_mfcc(y):
     start = (N_FFT - FRAME_LEN) // 2
     window[start:start + FRAME_LEN] = win
 
+    # Bước 2: Biến đổi FFT tính phổ năng lượng -> qua 40 bộ lọc Mel -> log dB
     spectrum = np.fft.rfft(frames * window[None, :], n=N_FFT, axis=1)
     power = np.abs(spectrum) ** 2
     mel_energy = np.matmul(power, mel_filterbank().T)
     log_mel = power_to_db(mel_energy)
+
+    # Bước 3: Biến đổi DCT và giữ 12 hệ số C1-C12 (loại bỏ C0 năng lượng tổng)
     coeffs = dct_type_2_ortho(log_mel, N_MFCC + 1)
     return coeffs[:, 1:N_MFCC + 1].T
 
@@ -217,26 +225,31 @@ def yin_frame_f0(frame, sr=SR, fmin=F0_MIN, fmax=F0_MAX,
                  threshold=YIN_THRESHOLD):
     """Ước lượng tần số cơ bản F0 (Hz) của một khung tín hiệu bằng thuật toán YIN."""
     frame = np.asarray(frame, dtype=np.float64)
+    # Loại bỏ thành phần một chiều (DC) và bỏ qua khung im lặng
     frame = frame - np.mean(frame)
     if np.max(np.abs(frame)) < 1e-7:
         return np.nan
 
+    # Quy đổi dải tìm kiếm F0 [fmin, fmax] sang khoảng độ trễ tau (mẫu)
     min_tau = max(2, int(np.floor(sr / fmax)))
     max_tau = min(len(frame) - 2, int(np.ceil(sr / fmin)))
     if max_tau <= min_tau:
         return np.nan
 
+    # Bước 1: Tính hàm sai phân bình phương theo độ trễ tau
     diff = np.zeros(max_tau + 1, dtype=np.float64)
     for tau in range(1, max_tau + 1):
         delta = frame[:-tau] - frame[tau:]
         diff[tau] = np.dot(delta, delta)
 
+    # Bước 2: Chuẩn hóa sai phân trung bình tích lũy (CMND) để tránh thiên vị tau nhỏ
     cmnd = np.ones(max_tau + 1, dtype=np.float64)
     running = 0.0
     for tau in range(1, max_tau + 1):
         running += diff[tau]
         cmnd[tau] = diff[tau] * tau / running if running > 0 else 1.0
 
+    # Bước 3: Tìm cực tiểu đầu tiên dưới ngưỡng threshold (chu kỳ cơ bản)
     candidates = np.where(cmnd[min_tau:max_tau + 1] < threshold)[0]
     if candidates.size:
         tau = int(candidates[0] + min_tau)
@@ -247,6 +260,7 @@ def yin_frame_f0(frame, sr=SR, fmin=F0_MIN, fmax=F0_MAX,
         if cmnd[tau] > 0.35:
             return np.nan
 
+    # Bước 4: Nội suy parabol để tinh chỉnh tau chính xác dưới mức 1 mẫu
     if 1 <= tau < max_tau:
         a, b, c = cmnd[tau - 1], cmnd[tau], cmnd[tau + 1]
         denom = a - 2.0 * b + c
@@ -276,6 +290,7 @@ def extract_spectral_features(y):
     mag = stft_magnitude(y)
     freqs = np.linspace(0.0, SR / 2.0, mag.shape[1])
 
+    # 1. Spectral Centroid: trọng tâm phân bố tần số theo biên độ phổ
     mag_sum = np.sum(mag, axis=1)
     centroid = np.divide(
         np.sum(mag * freqs[None, :], axis=1),
@@ -284,6 +299,7 @@ def extract_spectral_features(y):
         where=mag_sum > 1e-12,
     )
 
+    # 2. Spectral Rolloff: tần số ngưỡng tích lũy đủ 85% tổng biên độ phổ
     cumulative = np.cumsum(mag, axis=1)
     thresholds = ROLLOFF_PCT * mag_sum
     rolloff = np.zeros(len(mag), dtype=np.float64)
@@ -292,6 +308,7 @@ def extract_spectral_features(y):
             idx = int(np.searchsorted(cumulative[i], thresholds[i], side="left"))
             rolloff[i] = freqs[min(idx, len(freqs) - 1)]
 
+    # 3. Zero-Crossing Rate: tỷ lệ số lần đổi dấu của sóng âm trong mỗi khung
     z_frames = frame_signal(y, FRAME_LEN, HOP, center=True, pad_mode="edge")
     signs = np.sign(z_frames)
     crossings = np.sum(signs[:, 1:] != signs[:, :-1], axis=1)

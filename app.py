@@ -115,6 +115,7 @@ def search_audio():
     Đầu vào: File âm thanh tải lên từ người dùng (multipart/form-data: file)
     """
     try:
+        # Lấy tham số tìm kiếm: số lượng Top K, chế độ xếp hạng và khoảng lọc F0
         top_k = int(request.form.get("top_k", 5))
         search_mode = (request.form.get("search_mode") or "ecapa_192d").strip()
         if search_mode not in ("ecapa_192d", "acoustic_29d", "hybrid"):
@@ -226,6 +227,7 @@ def prepare_add_audio():
         requested_name = request.form.get("file_name", "").strip() or audio_file.filename
         suggested_name = _sanitize_wav_filename(requested_name)
 
+        # Bước 1: Lưu file upload tạm và chạy chuẩn hóa + trích xuất đặc trưng xem trước
         staging_id = uuid.uuid4().hex[:16]
         ext = Path(audio_file.filename).suffix or ".wav"
         temp_raw_path = STAGING_DIR / f"raw_{staging_id}{ext}"
@@ -239,6 +241,7 @@ def prepare_add_audio():
         )
         elapsed_ms = round((time.time() - t0) * 1000, 2)
 
+        # Bước 2: Lưu bản .wav đã chuẩn hóa (16kHz Mono) và vector đặc trưng vào staging để chờ xác nhận
         audio_clean = extract_res["audio_signal"]
         staged_wav_path = STAGING_DIR / f"{staging_id}.wav"
         sf.write(str(staged_wav_path), audio_clean, 16000, subtype="PCM_16")
@@ -302,6 +305,7 @@ def confirm_add_audio():
         if not _is_valid_staging_id(staging_id):
             return jsonify({"success": False, "error": "Mã phiên chuẩn hóa không hợp lệ."}), 400
 
+        # Bước 1: Kiểm tra tệp staging đang chờ xác nhận và chống trùng tên file
         staged_wav = STAGING_DIR / f"{staging_id}.wav"
         staged_npz = STAGING_DIR / f"{staging_id}.npz"
         if not staged_wav.exists() or not staged_npz.exists():
@@ -314,6 +318,7 @@ def confirm_add_audio():
                 "error": f"Tên file '{target_name}' đã tồn tại trong CSDL. Vui lòng đổi tên khác.",
             }), 409
 
+        # Bước 2: Nạp lại đặc trưng từ staging, ghi vào PostgreSQL trước rồi mới chuyển .wav vào kho
         with np.load(staged_npz) as npz:
             raw_29d = npz["raw_29d"]
             z_29d = npz["z_29d"]
@@ -366,6 +371,7 @@ def list_database():
         offset = (page - 1) * limit
         search = request.args.get("search", "").strip()
 
+        # Xây dựng điều kiện lọc động theo tên file và 4 cặp khoảng giá trị âm học
         clauses = []
         params = []
         if search:
@@ -539,6 +545,7 @@ def update_database_record(file_id):
         dest_wav = AUDIO_DIR / target_name
         rel_path = f"{AUDIO_DIR.name}/{target_name}"
 
+        # Nếu có file âm thanh mới -> chuẩn hóa, trích xuất lại toàn bộ 29D + 192D rồi cập nhật 4 bảng
         if upload_file and upload_file.filename:
             ext = Path(upload_file.filename).suffix or ".wav"
             temp_raw_path = STAGING_DIR / f"edit_{uuid.uuid4().hex[:12]}{ext}"
