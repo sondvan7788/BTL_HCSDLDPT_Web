@@ -116,9 +116,12 @@ class VoiceSearchEngine:
                     z_row = cur.fetchone()
                     cand_z29 = np.array([z_row[f"z_{name}"] for name in self.feature_names], dtype=np.float32)
 
-                    # Khoảng cách Euclid trên 29 thuộc tính Z-Score
+                    # Khoảng cách Euclid & Cosine L2-normalized trên 29 thuộc tính Z-Score
                     d_euclid = float(np.linalg.norm(z_29d - cand_z29))
                     sim_acoustic = float(1.0 / (1.0 + d_euclid))
+                    q_z_norm = float(np.linalg.norm(z_29d))
+                    c_z_norm = float(np.linalg.norm(cand_z29))
+                    cos_29d = float(np.dot(z_29d, cand_z29) / (q_z_norm * c_z_norm)) if (q_z_norm > 0 and c_z_norm > 0) else 0.0
 
                     # Độ chênh lệch các thuộc tính âm học vật lý chính
                     delta_f0 = float(cand["pitch_f0_mean"] - query_meta["f0_mean"])
@@ -127,14 +130,14 @@ class VoiceSearchEngine:
                     # Phân tích mức độ tương đồng
                     cos_sim = float(cand["similarity"])
                     if search_mode == "hybrid":
-                        combined_score = alpha * max(cos_sim, 0.0) + (1.0 - alpha) * sim_acoustic
-                        primary_pct = round(combined_score * 100.0, 2)
-                        if cos_sim >= 0.999 and d_euclid < 0.05:
-                            explanation = "Trùng khớp tuyệt đối cả sinh trắc học 192D và âm học 29D."
+                        combined_score = alpha * cos_sim + (1.0 - alpha) * cos_29d
+                        primary_pct = round(max(combined_score, 0.0) * 100.0, 2)
+                        if cos_sim >= 0.999 and cos_29d >= 0.999:
+                            explanation = "Trùng khớp tuyệt đối vector hợp nhất 221D (L2-normalized)."
                         else:
                             explanation = (
-                                f"Kết hợp {int(round(alpha * 100))}% ECAPA-192D ({cos_sim:.3f}) + "
-                                f"{int(round((1 - alpha) * 100))}% Âm học 29D ({sim_acoustic:.3f}). "
+                                f"Kết hợp 221D (chuẩn hóa L2 cùng thang): {int(round(alpha * 100))}% ECAPA-192D (cos={cos_sim:.3f}) + "
+                                f"{int(round((1 - alpha) * 100))}% Âm học 29D (cos={cos_29d:.3f}). "
                                 f"F0 lệch {abs(delta_f0):.1f} Hz."
                             )
                     elif search_mode == "acoustic_29d":
@@ -164,6 +167,7 @@ class VoiceSearchEngine:
                         "duration_s": round(cand["duration_s"], 2),
                         "voiced_pct": round(cand["voiced_pct"], 2),
                         "cosine_similarity": round(cos_sim, 4),
+                        "cosine_29d": round(cos_29d, 4),
                         "similarity_score_pct": primary_pct,
                         "euclidean_distance_29d": round(d_euclid, 4),
                         "acoustic_similarity": round(sim_acoustic, 4),

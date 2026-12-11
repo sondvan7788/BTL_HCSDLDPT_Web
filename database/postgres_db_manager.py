@@ -228,17 +228,25 @@ class PostgresDatabaseManager:
 
     def search_combined(self, query_z29, feature_names, query_emb, alpha=0.7, f0_min=None, f0_max=None, k=5):
         """
-        Tìm kiếm kết hợp (Hybrid Score Fusion):
-        Chuẩn hóa sim_192 = GREATEST(Cosine_192D, 0) in [0, 1] và sim_29 = 1 / (1 + Euclid_29D) in (0, 1],
-        xếp hạng theo alpha * sim_192 + (1 - alpha) * sim_29.
+        Tìm kiếm kết hợp trên vector hợp nhất 221D sau khi chuẩn hóa L2 cả 29D và 192D về cùng thang ||v||_2 = 1:
+        v_221 = [sqrt(alpha) * (e / ||e||_2), sqrt(1 - alpha) * (z / ||z||_2)]
+        => Cosine(v_q, v_x) = alpha * Cosine_192D + (1 - alpha) * Cosine_29D.
         """
-        z_list = [float(x) for x in query_z29]
-        emb_list = [float(x) for x in query_emb]
-        if len(feature_names) != 29 or len(z_list) != 29:
-            raise ValueError("Vector truy vấn 29D không hợp lệ.")
+        z_arr = np.asarray(query_z29, dtype=np.float64)
+        emb_arr = np.asarray(query_emb, dtype=np.float64)
+        if len(feature_names) != 29 or z_arr.shape != (29,) or emb_arr.shape != (192,):
+            raise ValueError("Vector truy vấn 29D hoặc 192D không hợp lệ.")
+
+        z_norm = float(np.linalg.norm(z_arr))
+        z_unit = (z_arr / z_norm).tolist() if z_norm > 0 else [0.0] * 29
+        emb_norm = float(np.linalg.norm(emb_arr))
+        emb_unit = (emb_arr / emb_norm).tolist() if emb_norm > 0 else emb_arr.tolist()
+        z_list = z_arr.tolist()
 
         dist_terms = " + ".join(f"POWER(z.z_{name} - %s, 2)" for name in feature_names)
         dist_expr = f"SQRT({dist_terms})"
+        cand_z_norm_expr = "SQRT(" + " + ".join(f"POWER(z.z_{name}, 2)" for name in feature_names) + ")"
+        dot_z_expr = " + ".join(f"(z.z_{name} * %s)" for name in feature_names)
         where_sql, f0_params = self._build_f0_where(f0_min=f0_min, f0_max=f0_max)
 
         alpha = float(alpha)
@@ -248,6 +256,10 @@ class PostgresDatabaseManager:
             SELECT a.file_id, a.file_name, a.file_path, a.duration_s, a.voiced_pct,
                    f.pitch_f0_mean, f.spectral_centroid_mean,
                    {dist_expr} AS distance_29d,
+                   CASE WHEN {cand_z_norm_expr} > 0
+                        THEN ({dot_z_expr}) / {cand_z_norm_expr}
+                        ELSE 0.0
+                   END AS cosine_29d,
                    cosine_similarity_192(e.embedding_array, %s) AS similarity
             FROM audio_files a
             JOIN acoustic_features_29d f ON a.file_id = f.file_id
@@ -256,12 +268,12 @@ class PostgresDatabaseManager:
             {where_sql}
         )
         SELECT *,
-               (%s * GREATEST(similarity, 0.0) + %s * (1.0 / (1.0 + distance_29d))) AS combined_score
+               (%s * similarity + %s * cosine_29d) AS combined_score
         FROM scored
         ORDER BY combined_score DESC
         LIMIT %s;
         """
-        cte_params = z_list + [emb_list] + f0_params + [alpha, beta, k]
+        cte_params = z_list + z_unit + [emb_unit] + f0_params + [alpha, beta, k]
         with self.get_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute(cte_sql, tuple(cte_params))

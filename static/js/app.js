@@ -156,7 +156,7 @@ function renderSearchResults(data) {
     const subtitleEl = document.getElementById("res-ranking-subtitle");
     if (subtitleEl) {
         if (searchMode === "hybrid") {
-            subtitleEl.textContent = "Xếp hạng kết hợp 70% ECAPA-192D + 30% Âm học 29D";
+            subtitleEl.textContent = "Xếp hạng Cosine 221D (chuẩn hóa L2: 70% 192D + 30% 29D)";
         } else if (searchMode === "acoustic_29d") {
             subtitleEl.textContent = "Xếp hạng tăng dần theo Euclid (29D Z-Score)";
         } else {
@@ -209,10 +209,10 @@ function renderSearchResults(data) {
             barColor = "from-amber-500 to-yellow-400";
         }
         const metricText = searchMode === "acoustic_29d"
-            ? `Euclid 29D: ${r.euclidean_distance_29d} • Cosine: ${r.cosine_similarity}`
+            ? `Euclid 29D: ${r.euclidean_distance_29d} • Cosine 192D: ${r.cosine_similarity}`
             : searchMode === "hybrid"
-                ? `Hybrid: ${Number(scorePct).toFixed(2)}% • Cosine: ${r.cosine_similarity} • Sim29D: ${r.acoustic_similarity}`
-                : `Cosine: ${r.cosine_similarity} • Euclid 29D: ${r.euclidean_distance_29d}`;
+                ? `Cosine 221D: ${Number(scorePct).toFixed(2)}% • 192D: ${r.cosine_similarity} • 29D: ${r.cosine_29d}`
+                : `Cosine 192D: ${r.cosine_similarity} • Euclid 29D: ${r.euclidean_distance_29d}`;
 
         const card = document.createElement("div");
         card.className = "glass-card glass-card-hover rounded-xl p-4 border border-slate-800 space-y-3";

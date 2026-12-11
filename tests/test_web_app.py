@@ -235,7 +235,8 @@ class TestVoiceRetrievalWebApp(unittest.TestCase):
         res_hybrid = payload_hybrid["data"]["top_results"]
         self.assertEqual(len(res_hybrid), 5)
         self.assertEqual(res_hybrid[0]["file_name"], "common_voice_en_10208830.wav")
-        self.assertGreater(res_hybrid[0]["similarity_score_pct"], 95.0)
+        self.assertGreater(res_hybrid[0]["cosine_29d"], 0.99)
+        self.assertGreater(res_hybrid[0]["similarity_score_pct"], 99.0)
         scores_hybrid = [r["similarity_score_pct"] for r in res_hybrid]
         self.assertEqual(scores_hybrid, sorted(scores_hybrid, reverse=True))
         url_hyb = payload_hybrid["data"]["query_info"].get("audio_url", "")
