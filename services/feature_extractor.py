@@ -91,6 +91,7 @@ def preprocess_directory(raw_dir=RAW_DIR, processed_dir=PROCESSED_DIR, target_sr
 
 
 def frame_signal(y, frame_length, hop_length, center=True, pad_mode="constant"):
+    """Chia tín hiệu 1D thành các khung chồng lấn có độ dài frame_length và bước nhảy hop_length."""
     y = np.asarray(y, dtype=np.float64)
     if center:
         left = frame_length // 2
@@ -114,11 +115,13 @@ def frame_signal(y, frame_length, hop_length, center=True, pad_mode="constant"):
 
 
 def hamming_window(length):
+    """Tạo cửa sổ Hamming để giảm rò rỉ phổ khi biến đổi FFT."""
     n = np.arange(length, dtype=np.float64)
     return 0.54 - 0.46 * np.cos(2.0 * np.pi * n / max(1, length - 1))
 
 
 def stft_magnitude(y, n_fft=N_FFT, frame_length=FRAME_LEN, hop_length=HOP):
+    """Tính phổ biên độ STFT bằng FFT trên các khung tín hiệu đã nhân cửa sổ Hamming."""
     frames = frame_signal(y, n_fft, hop_length, center=True, pad_mode="constant")
     win = hamming_window(frame_length)
     window = np.zeros(n_fft, dtype=np.float64)
@@ -128,14 +131,17 @@ def stft_magnitude(y, n_fft=N_FFT, frame_length=FRAME_LEN, hop_length=HOP):
 
 
 def hz_to_mel_htk(hz):
+    """Chuyển đổi tần số từ thang tuyến tính Hz sang thang cảm nhận Mel (HTK)."""
     return 2595.0 * np.log10(1.0 + np.asarray(hz) / 700.0)
 
 
 def mel_to_hz_htk(mel):
+    """Chuyển đổi tần số từ thang Mel (HTK) ngược về thang Hz."""
     return 700.0 * (10.0 ** (np.asarray(mel) / 2595.0) - 1.0)
 
 
 def mel_filterbank(sr=SR, n_fft=N_FFT, n_mels=N_MELS):
+    """Xây dựng ngân hàng bộ lọc tam giác Mel gồm n_mels dải tần."""
     f_min, f_max = 0.0, sr / 2.0
     mel_points = np.linspace(
         hz_to_mel_htk(f_min), hz_to_mel_htk(f_max), n_mels + 2
@@ -162,6 +168,7 @@ def mel_filterbank(sr=SR, n_fft=N_FFT, n_mels=N_MELS):
 
 
 def dct_type_2_ortho(x, n_coeffs):
+    """Biến đổi Cosine rời rạc (DCT-II trực giao) để tách n_coeffs hệ số Cepstral."""
     x = np.asarray(x, dtype=np.float64)
     n = x.shape[-1]
     k = np.arange(n_coeffs, dtype=np.float64)[:, None]
@@ -174,6 +181,7 @@ def dct_type_2_ortho(x, n_coeffs):
 
 
 def power_to_db(power, amin=1e-10, top_db=80.0):
+    """Chuyển đổi năng lượng phổ sang thang logarit decibel (dB) và giới hạn dải động."""
     db = 10.0 * np.log10(np.maximum(amin, power))
     if top_db is not None and db.size:
         db = np.maximum(db, np.max(db) - top_db)
@@ -181,6 +189,7 @@ def power_to_db(power, amin=1e-10, top_db=80.0):
 
 
 def pre_emphasis(y, coef=PREEMPH):
+    """Lọc tiền nhấn mạnh (Pre-emphasis) để tăng cường thành phần tần số cao."""
     y = np.asarray(y, dtype=np.float64)
     if len(y) < 2:
         return y.copy()
@@ -188,6 +197,7 @@ def pre_emphasis(y, coef=PREEMPH):
 
 
 def extract_mfcc(y):
+    """Trích xuất 12 hệ số MFCC (C1-C12, bỏ C0) qua các khung thời gian."""
     x = pre_emphasis(y) if USE_PREEMPHASIS else np.asarray(y, dtype=np.float64)
     frames = frame_signal(x, N_FFT, HOP, center=True, pad_mode="constant")
     win = hamming_window(FRAME_LEN)
@@ -205,6 +215,7 @@ def extract_mfcc(y):
 
 def yin_frame_f0(frame, sr=SR, fmin=F0_MIN, fmax=F0_MAX,
                  threshold=YIN_THRESHOLD):
+    """Ước lượng tần số cơ bản F0 (Hz) của một khung tín hiệu bằng thuật toán YIN."""
     frame = np.asarray(frame, dtype=np.float64)
     frame = frame - np.mean(frame)
     if np.max(np.abs(frame)) < 1e-7:
@@ -254,12 +265,14 @@ def yin_frame_f0(frame, sr=SR, fmin=F0_MIN, fmax=F0_MAX,
 
 
 def extract_f0(y):
+    """Tính chuỗi giá trị F0 và mặt nạ khung hữu thanh trên toàn bộ tín hiệu."""
     frames = frame_signal(y, YIN_FRAME, HOP, center=True, pad_mode="reflect")
     values = np.array([yin_frame_f0(frame) for frame in frames], dtype=np.float64)
     return values, np.isfinite(values)
 
 
 def extract_spectral_features(y):
+    """Tính Spectral Centroid, Spectral Rolloff (85%) và Zero-Crossing Rate trung bình."""
     mag = stft_magnitude(y)
     freqs = np.linspace(0.0, SR / 2.0, mag.shape[1])
 
@@ -287,7 +300,10 @@ def extract_spectral_features(y):
 
 
 class FeatureExtractor:
+    """Bộ trích xuất đặc trưng lai (29D âm học vật lý + 192D ECAPA-TDNN) cho truy vấn và nạp dữ liệu."""
+
     def __init__(self, ecapa_model_dir=None, device="cpu"):
+        """Khởi tạo cấu hình thiết bị và định vị thư mục mô hình ECAPA-TDNN."""
         self.device = device
         self.ecapa_model = None
 
@@ -308,6 +324,7 @@ class FeatureExtractor:
             self.ecapa_model_dir = Path(ecapa_model_dir)
 
     def _init_ecapa_model(self):
+        """Nạp mô hình pretrained SpeechBrain ECAPA-TDNN khi lần đầu sử dụng (lazy loading)."""
         if self.ecapa_model is not None:
             return
 
@@ -342,6 +359,7 @@ class FeatureExtractor:
         return y.astype(np.float32, copy=False)
 
     def extract_29d(self, y, default_f0_mean=197.6, default_f0_std=25.0):
+        """Trích xuất vector đặc trưng âm học 29 chiều và metadata cơ bản của tín hiệu."""
         mfcc = extract_mfcc(y)
         mfcc_mean = np.mean(mfcc, axis=1)
         mfcc_std = np.std(mfcc, axis=1)
@@ -371,6 +389,7 @@ class FeatureExtractor:
         }
 
     def extract_ecapa(self, y):
+        """Trích xuất vector embedding sinh trắc học 192 chiều (chuẩn hóa L2 = 1.0)."""
         self._init_ecapa_model()
         with torch.no_grad():
             signal = torch.from_numpy(y).float().unsqueeze(0)
@@ -381,6 +400,7 @@ class FeatureExtractor:
             return embedding.cpu().numpy().astype(np.float32)
 
     def extract_file(self, audio_path, scaler_mu=None, scaler_sigma=None, peak_norm=False):
+        """Tiền xử lý file âm thanh và trích xuất đồng thời 29D raw, 29D Z-Score và ECAPA 192D."""
         y = self.load_audio(audio_path, peak_norm=peak_norm)
         raw_29d, meta = self.extract_29d(y)
 

@@ -198,10 +198,12 @@ def _sanitize_wav_filename(raw_name):
 
 
 def _is_valid_staging_id(staging_id):
+    """Kiểm tra định dạng mã phiên staging (chuỗi hex 12-32 ký tự) để tránh path traversal."""
     return bool(re.fullmatch(r"[a-f0-9]{12,32}", staging_id or ""))
 
 
 def _cleanup_staging(staging_id):
+    """Xóa các tệp tạm (.wav, .npz) của phiên chuẩn hóa đã hoàn tất hoặc bị hủy."""
     if not _is_valid_staging_id(staging_id):
         return
     for suffix in (".wav", ".npz"):

@@ -27,7 +27,10 @@ except ImportError:
     from feature_extractor import FeatureExtractor
 
 class VoiceSearchEngine:
+    """Bộ máy tìm kiếm giọng nói tương đồng 2 pha (ECAPA-192D / 29D Euclid / Hợp nhất 221D)."""
+
     def __init__(self, db_manager=None, extractor=None):
+        """Khởi tạo bộ tìm kiếm và nạp sẵn tham số chuẩn hóa Z-Score (mu, sigma) từ PostgreSQL."""
         self.db = db_manager if db_manager is not None else PostgresDatabaseManager()
         self.extractor = extractor if extractor is not None else FeatureExtractor()
         

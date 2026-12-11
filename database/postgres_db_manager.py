@@ -15,6 +15,7 @@ import numpy as np
 
 class PostgresDatabaseManager:
     def __init__(self, host=None, port=None, user=None, password=None, dbname=None):
+        """Khởi tạo cấu hình kết nối PostgreSQL từ tham số, config.json hoặc biến môi trường."""
         # Đọc cấu hình từ config.json nếu có
         cfg = {}
         config_path = Path(__file__).resolve().parent.parent / "config.json"
@@ -106,48 +107,9 @@ class PostgresDatabaseManager:
 
         return [dict(r) for r in results]
 
-    def search_29d_euclid(self, query_z29, feature_names, query_emb=None, f0_min=None, f0_max=None, k=5):
-        """
-        Tìm kiếm Top-K theo khoảng cách Euclid trên 29 đặc trưng Z-Score trực tiếp trong PostgreSQL.
-        """
-        z_list = [float(x) for x in query_z29]
-        if len(feature_names) != 29 or len(z_list) != 29:
-            raise ValueError("Vector truy vấn 29D không hợp lệ.")
-
-        dist_terms = " + ".join(f"POWER(z.z_{name} - %s, 2)" for name in feature_names)
-        dist_expr = f"SQRT({dist_terms})"
-        where_sql, f0_params = self._build_f0_where(f0_min=f0_min, f0_max=f0_max)
-
-        if query_emb is not None:
-            emb_list = [float(x) for x in query_emb]
-            sim_select = "cosine_similarity_192(e.embedding_array, %s) AS similarity"
-            params = z_list + [emb_list] + f0_params + [k]
-        else:
-            sim_select = "0.0 AS similarity"
-            params = z_list + f0_params + [k]
-
-        query_sql = f"""
-        SELECT a.file_id, a.file_name, a.file_path, a.duration_s, a.voiced_pct,
-               f.pitch_f0_mean, f.spectral_centroid_mean,
-               {dist_expr} AS distance_29d,
-               {sim_select}
-        FROM audio_files a
-        JOIN acoustic_features_29d f ON a.file_id = f.file_id
-        JOIN acoustic_features_zscore_29d z ON a.file_id = z.file_id
-        JOIN ecapa_features_192d e ON a.file_id = e.file_id
-        {where_sql}
-        ORDER BY distance_29d ASC
-        LIMIT %s;
-        """
-        with self.get_connection() as conn:
-            with conn.cursor() as cur:
-                cur.execute(query_sql, tuple(params))
-                results = cur.fetchall()
-
-        return [dict(r) for r in results]
-
     @staticmethod
     def _build_f0_where(f0_min=None, f0_max=None):
+        """Tạo mệnh đề WHERE lọc theo dải cao độ F0 (f0_min, f0_max)."""
         clauses = []
         params = []
         if f0_min is not None:

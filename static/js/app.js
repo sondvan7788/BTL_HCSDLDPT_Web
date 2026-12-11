@@ -22,6 +22,7 @@ document.addEventListener("DOMContentLoaded", () => {
 // ====================================================================
 // TAB SWITCHING
 // ====================================================================
+/** Chuyển đổi giữa các tab giao diện (search, explorer, analytics, ingest). */
 function switchTab(tabId) {
     const tabs = ['search', 'explorer', 'analytics', 'ingest'];
     tabs.forEach(t => {
@@ -44,6 +45,7 @@ function switchTab(tabId) {
 // ====================================================================
 // DRAG & DROP AND FILE SELECTION
 // ====================================================================
+/** Khởi tạo vùng kéo-thả và chọn file âm thanh cho tab Tìm kiếm. */
 function initDropZone() {
     const dropZone = document.getElementById("drop-zone");
     const fileInput = document.getElementById("audio-input-file");
@@ -73,12 +75,14 @@ function initDropZone() {
     });
 }
 
+/** Lưu file truy vấn vừa chọn và hiển thị tên file xem trước. */
 function handleSelectedFile(file) {
     selectedFile = file;
     document.getElementById("selected-file-name").textContent = file.name;
     document.getElementById("selected-file-preview").classList.remove("hidden");
 }
 
+/** Xóa file truy vấn đang chọn ở tab Tìm kiếm. */
 function clearSelectedFile() {
     selectedFile = null;
     document.getElementById("audio-input-file").value = "";
@@ -88,6 +92,7 @@ function clearSelectedFile() {
 // ====================================================================
 // EXECUTE SEARCH (API CALL)
 // ====================================================================
+/** Gửi file truy vấn và tham số (Top K, F0, chế độ xếp hạng) tới API /api/search. */
 async function executeSearch() {
     if (!selectedFile) {
         alert("Vui lòng kéo thả hoặc tải lên một file âm thanh để tìm kiếm!");
@@ -146,6 +151,7 @@ async function executeSearch() {
 // ====================================================================
 // RENDER SEARCH RESULTS
 // ====================================================================
+/** Hiển thị thông tin file truy vấn và danh sách Top K kết quả tương đồng. */
 function renderSearchResults(data) {
     lastSearchData = data;
     const q = data.query_info;
@@ -265,6 +271,7 @@ function renderSearchResults(data) {
 // ====================================================================
 // COMPARISON CHART (CHART.JS)
 // ====================================================================
+/** Vẽ biểu đồ cột đối chiếu Cao độ F0 và Trọng tâm phổ giữa Query và Top K. */
 function renderComparisonChart(query, results) {
     const ctx = document.getElementById("comparisonChart").getContext("2d");
     if (comparisonChartInstance) {
@@ -344,6 +351,7 @@ const DB_RANGE_FILTER_IDS = [
     ["centroid_max", "db-centroid-max"],
 ];
 
+/** Tải danh sách file phân trang và áp dụng bộ lọc tên/khoảng giá trị từ PostgreSQL. */
 async function loadDatabasePage(page) {
     currentDbPage = page;
     const params = new URLSearchParams({
@@ -372,6 +380,7 @@ async function loadDatabasePage(page) {
     }
 }
 
+/** Xóa toàn bộ bộ lọc tìm kiếm và tải lại trang đầu tiên của CSDL. */
 function resetDbFilters() {
     document.getElementById("db-search-input").value = "";
     DB_RANGE_FILTER_IDS.forEach(([, elId]) => {
@@ -381,6 +390,7 @@ function resetDbFilters() {
     loadDatabasePage(1);
 }
 
+/** Tải 5 file âm thanh mới thêm gần đây nhất từ /api/database/recent. */
 async function loadRecentAudioFiles() {
     const container = document.getElementById("recent-audio-list");
     if (!container) return;
@@ -424,16 +434,19 @@ async function loadRecentAudioFiles() {
     }
 }
 
+/** Kích hoạt lọc CSDL khi người dùng nhấn phím Enter. */
 function handleDbSearch(e) {
     if (e.key === "Enter") {
         loadDatabasePage(1);
     }
 }
 
+/** Chuyển trang trước/sau trong bảng Khám phá CSDL. */
 function changeDbPage(delta) {
     loadDatabasePage(Math.max(1, currentDbPage + delta));
 }
 
+/** Render dữ liệu các bản ghi âm thanh và thông tin phân trang vào bảng. */
 function renderDatabaseTable(data) {
     const tbody = document.getElementById("db-table-body");
     tbody.innerHTML = "";
@@ -485,6 +498,7 @@ function renderDatabaseTable(data) {
 // ====================================================================
 // ANALYTICS CHARTS & STATS
 // ====================================================================
+/** Tải số liệu thống kê tổng quan (số file, F0, thời lượng, dung lượng DB). */
 async function loadDatabaseStats() {
     try {
         const res = await fetch("/api/stats");
@@ -520,6 +534,7 @@ async function loadDatabaseStats() {
     }
 }
 
+/** Tải dữ liệu và vẽ 2 biểu đồ phân bố F0 và thời lượng cho tab Thống kê. */
 async function loadAnalyticsCharts() {
     try {
         const res = await fetch("/api/database/chart_data");
@@ -586,6 +601,7 @@ async function loadAnalyticsCharts() {
 // ====================================================================
 // THÊM FILE ÂM THANH VÀO CSDL (CHUẨN HÓA -> TRÍCH XUẤT -> XÁC NHẬN)
 // ====================================================================
+/** Khởi tạo vùng kéo-thả và chọn file cho tab Thêm file âm thanh. */
 function initIngestDropZone() {
     const dropZone = document.getElementById("ingest-drop-zone");
     const fileInput = document.getElementById("ingest-input-file");
@@ -613,6 +629,7 @@ function initIngestDropZone() {
     });
 }
 
+/** Lưu file âm thanh mới được chọn để chuẩn bị chuẩn hóa & trích xuất. */
 function handleIngestFile(file) {
     ingestSelectedFile = file;
     document.getElementById("ingest-selected-name").textContent = file.name;
@@ -623,6 +640,7 @@ function handleIngestFile(file) {
     setIngestStatus("", false);
 }
 
+/** Xóa file đang chọn ở tab Thêm file âm thanh. */
 function clearIngestFile() {
     ingestSelectedFile = null;
     document.getElementById("ingest-input-file").value = "";
@@ -630,6 +648,7 @@ function clearIngestFile() {
     document.getElementById("btn-ingest-prepare").disabled = true;
 }
 
+/** Hiển thị thông báo trạng thái hoặc lỗi trong quy trình thêm file mới. */
 function setIngestStatus(msg, isError = false) {
     const box = document.getElementById("ingest-status-msg");
     if (!msg) {
@@ -643,6 +662,7 @@ function setIngestStatus(msg, isError = false) {
     box.classList.remove("hidden");
 }
 
+/** Gửi file mới lên /api/database/prepare_add để chuẩn hóa và trích xuất xem trước. */
 async function prepareAddAudio() {
     if (!ingestSelectedFile) return;
 
@@ -675,6 +695,7 @@ async function prepareAddAudio() {
     }
 }
 
+/** Hiển thị bản nghe thử đã chuẩn hóa, bảng 29D và 192D để người dùng kiểm tra. */
 function renderIngestPreview(data) {
     ingestStagingId = data.staging_id;
 
@@ -717,6 +738,7 @@ function renderIngestPreview(data) {
     });
 }
 
+/** Xác nhận lưu file đã chuẩn hóa và các đặc trưng vào PostgreSQL. */
 async function confirmAddAudio() {
     if (!ingestStagingId) return;
 
@@ -768,6 +790,7 @@ async function confirmAddAudio() {
     }
 }
 
+/** Hủy phiên chuẩn hóa đang chờ xác nhận và xóa file tạm trên server. */
 async function cancelAddAudio() {
     if (ingestStagingId) {
         try {
@@ -789,6 +812,7 @@ async function cancelAddAudio() {
 // ====================================================================
 // MODAL XEM CHI TIẾT 29D & 192D (TAB 1 & TAB 2)
 // ====================================================================
+/** Mở modal xem chi tiết 29D + 192D cho file truy vấn hiện tại. */
 function openQueryFeatureModal() {
     if (!lastSearchData || !lastSearchData.query_info) return;
     const q = lastSearchData.query_info;
@@ -807,6 +831,7 @@ function openQueryFeatureModal() {
     });
 }
 
+/** Tải và mở modal xem chi tiết 29D + 192D cho một bản ghi trong PostgreSQL. */
 async function openDbFeatureModal(fileId) {
     try {
         const res = await fetch(`/api/database/detail/${fileId}`);
@@ -821,6 +846,7 @@ async function openDbFeatureModal(fileId) {
     }
 }
 
+/** Đổ dữ liệu 192 chiều ECAPA và 29 đặc trưng âm học vào modal chi tiết. */
 function renderFeatureModal(detail) {
     document.getElementById("modal-feature-title").textContent = detail.file_name;
     document.getElementById("modal-feature-subtitle").textContent =
@@ -856,6 +882,7 @@ function renderFeatureModal(detail) {
     document.getElementById("feature-detail-modal").classList.remove("hidden");
 }
 
+/** Đóng modal chi tiết đặc trưng và tạm dừng trình phát âm thanh. */
 function closeFeatureModal() {
     const modal = document.getElementById("feature-detail-modal");
     if (modal) modal.classList.add("hidden");
@@ -874,6 +901,7 @@ document.addEventListener("keydown", (e) => {
 // ====================================================================
 // SỬA & XÓA FILE ÂM THANH TRONG CSDL (TAB 2)
 // ====================================================================
+/** Mở modal sửa tên hoặc thay thế file âm thanh cho bản ghi fileId. */
 function openEditModal(fileId, fileName) {
     editingFileId = fileId;
     document.getElementById("edit-file-name").value = fileName;
@@ -884,12 +912,14 @@ function openEditModal(fileId, fileName) {
     document.getElementById("edit-audio-modal").classList.remove("hidden");
 }
 
+/** Đóng modal sửa thông tin file âm thanh. */
 function closeEditModal() {
     editingFileId = null;
     const modal = document.getElementById("edit-audio-modal");
     if (modal) modal.classList.add("hidden");
 }
 
+/** Gửi yêu cầu PUT /api/database/update/<fileId> để lưu tên mới hoặc file thay thế. */
 async function submitEditAudio() {
     if (!editingFileId) return;
     const newName = document.getElementById("edit-file-name").value.trim();
@@ -936,6 +966,7 @@ async function submitEditAudio() {
     }
 }
 
+/** Mở modal xác nhận xóa file âm thanh khỏi kho và CSDL. */
 function openDeleteModal(fileId, fileName) {
     deletingFileId = fileId;
     document.getElementById("delete-file-label").textContent = `#${fileId} (${fileName})`;
@@ -945,12 +976,14 @@ function openDeleteModal(fileId, fileName) {
     document.getElementById("delete-audio-modal").classList.remove("hidden");
 }
 
+/** Đóng modal xác nhận xóa file âm thanh. */
 function closeDeleteModal() {
     deletingFileId = null;
     const modal = document.getElementById("delete-audio-modal");
     if (modal) modal.classList.add("hidden");
 }
 
+/** Gửi yêu cầu DELETE /api/database/delete/<fileId> và làm mới danh sách CSDL. */
 async function submitDeleteAudio() {
     if (!deletingFileId) return;
     const errEl = document.getElementById("delete-modal-error");
