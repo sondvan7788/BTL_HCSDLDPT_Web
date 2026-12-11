@@ -218,6 +218,32 @@ class TestVoiceRetrievalWebApp(unittest.TestCase):
         )
         self.assertEqual(resp_bad_mode.status_code, 400)
 
+        # Kiểm tra tìm kiếm kết hợp (Hybrid 70% ECAPA-192D + 30% Âm học 29D)
+        resp_hybrid = self.client.post(
+            "/api/search",
+            data={
+                "file": (io.BytesIO(audio_bytes), self.sample_wav.name),
+                "top_k": "5",
+                "search_mode": "hybrid",
+            },
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(resp_hybrid.status_code, 200)
+        payload_hybrid = resp_hybrid.get_json()
+        self.assertTrue(payload_hybrid["success"])
+        self.assertEqual(payload_hybrid["data"]["search_mode"], "hybrid")
+        res_hybrid = payload_hybrid["data"]["top_results"]
+        self.assertEqual(len(res_hybrid), 5)
+        self.assertEqual(res_hybrid[0]["file_name"], "common_voice_en_10208830.wav")
+        self.assertGreater(res_hybrid[0]["similarity_score_pct"], 95.0)
+        scores_hybrid = [r["similarity_score_pct"] for r in res_hybrid]
+        self.assertEqual(scores_hybrid, sorted(scores_hybrid, reverse=True))
+        url_hyb = payload_hybrid["data"]["query_info"].get("audio_url", "")
+        if url_hyb.startswith("/api/audio/upload/"):
+            up_hyb = web_app.UPLOAD_DIR / url_hyb.rsplit("/", 1)[-1]
+            if up_hyb.exists():
+                up_hyb.unlink()
+
         # Kiểm tra F0 khớp với features5.xlsx (~213.0 Hz thay vì 215.98 Hz cũ)
         self.assertAlmostEqual(results[0]["pitch_f0_mean"], 213.0, delta=0.5)
 

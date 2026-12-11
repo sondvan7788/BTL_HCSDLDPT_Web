@@ -36,7 +36,7 @@ class VoiceSearchEngine:
         self.feature_names, self.mu, self.sigma = self.db.get_scaler_params()
         print("-> VoiceSearchEngine đã sẵn sàng phục vụ tìm kiếm!")
 
-    def search(self, query_audio_path, top_k=5, f0_filter=None, search_mode="ecapa_192d"):
+    def search(self, query_audio_path, top_k=5, f0_filter=None, search_mode="ecapa_192d", alpha=0.7):
         """
         Thực hiện tìm kiếm Top-K giọng nói tương đồng nhất cho 1 file audio truy vấn.
         
@@ -77,7 +77,17 @@ class VoiceSearchEngine:
         # ====================================================================
         t_sql_start = time.time()
         f0_min, f0_max = f0_filter if f0_filter is not None else (None, None)
-        if search_mode == "acoustic_29d":
+        if search_mode == "hybrid":
+            candidates = self.db.search_combined(
+                z_29d,
+                self.feature_names,
+                query_emb=emb_192d,
+                alpha=alpha,
+                f0_min=f0_min,
+                f0_max=f0_max,
+                k=top_k,
+            )
+        elif search_mode == "acoustic_29d":
             candidates = self.db.search_29d_euclid(
                 z_29d,
                 self.feature_names,
@@ -116,7 +126,18 @@ class VoiceSearchEngine:
 
                     # Phân tích mức độ tương đồng
                     cos_sim = float(cand["similarity"])
-                    if search_mode == "acoustic_29d":
+                    if search_mode == "hybrid":
+                        combined_score = alpha * max(cos_sim, 0.0) + (1.0 - alpha) * sim_acoustic
+                        primary_pct = round(combined_score * 100.0, 2)
+                        if cos_sim >= 0.999 and d_euclid < 0.05:
+                            explanation = "Trùng khớp tuyệt đối cả sinh trắc học 192D và âm học 29D."
+                        else:
+                            explanation = (
+                                f"Kết hợp {int(round(alpha * 100))}% ECAPA-192D ({cos_sim:.3f}) + "
+                                f"{int(round((1 - alpha) * 100))}% Âm học 29D ({sim_acoustic:.3f}). "
+                                f"F0 lệch {abs(delta_f0):.1f} Hz."
+                            )
+                    elif search_mode == "acoustic_29d":
                         primary_pct = round(sim_acoustic * 100.0, 2)
                         if d_euclid < 0.05:
                             explanation = "Trùng khớp đặc trưng 29D tuyệt đối (Chính tệp âm thanh gốc)."

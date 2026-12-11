@@ -117,8 +117,10 @@ def search_audio():
     try:
         top_k = int(request.form.get("top_k", 5))
         search_mode = (request.form.get("search_mode") or "ecapa_192d").strip()
-        if search_mode not in ("ecapa_192d", "acoustic_29d"):
+        if search_mode not in ("ecapa_192d", "acoustic_29d", "hybrid"):
             return jsonify({"success": False, "error": f"Chế độ tìm kiếm không hợp lệ: {search_mode}"}), 400
+        alpha = float(request.form.get("alpha", 0.7))
+        alpha = min(1.0, max(0.0, alpha))
 
         f0_min_raw = (request.form.get("f0_min") or "").strip()
         f0_max_raw = (request.form.get("f0_max") or "").strip()
@@ -145,6 +147,7 @@ def search_audio():
             top_k=top_k,
             f0_filter=f0_filter,
             search_mode=search_mode,
+            alpha=alpha,
         )
         
         # Bổ sung link nghe âm thanh cho query và kết quả

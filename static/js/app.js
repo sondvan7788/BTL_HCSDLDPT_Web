@@ -155,9 +155,13 @@ function renderSearchResults(data) {
 
     const subtitleEl = document.getElementById("res-ranking-subtitle");
     if (subtitleEl) {
-        subtitleEl.textContent = searchMode === "acoustic_29d"
-            ? "Xếp hạng tăng dần theo Euclid (29D Z-Score)"
-            : "Xếp hạng giảm dần theo Cosine (192D)";
+        if (searchMode === "hybrid") {
+            subtitleEl.textContent = "Xếp hạng kết hợp 70% ECAPA-192D + 30% Âm học 29D";
+        } else if (searchMode === "acoustic_29d") {
+            subtitleEl.textContent = "Xếp hạng tăng dần theo Euclid (29D Z-Score)";
+        } else {
+            subtitleEl.textContent = "Xếp hạng giảm dần theo Cosine (192D)";
+        }
     }
 
     const queryF0 = q.f0_mean ?? q.pitch_f0_mean ?? "-";
@@ -197,12 +201,18 @@ function renderSearchResults(data) {
         const scorePct = r.similarity_score_pct ?? Math.min(100, Math.max(0, r.cosine_similarity * 100));
         const simPercent = Math.min(100, Math.max(0, scorePct)).toFixed(1);
         let barColor = "from-emerald-500 to-teal-400";
-        if ((searchMode === "acoustic_29d" && r.acoustic_similarity < 0.35) || (searchMode !== "acoustic_29d" && r.cosine_similarity < 0.6)) {
+        if (
+            (searchMode === "acoustic_29d" && r.acoustic_similarity < 0.35) ||
+            (searchMode === "ecapa_192d" && r.cosine_similarity < 0.6) ||
+            (searchMode === "hybrid" && scorePct < 55)
+        ) {
             barColor = "from-amber-500 to-yellow-400";
         }
         const metricText = searchMode === "acoustic_29d"
             ? `Euclid 29D: ${r.euclidean_distance_29d} • Cosine: ${r.cosine_similarity}`
-            : `Cosine: ${r.cosine_similarity} • Euclid 29D: ${r.euclidean_distance_29d}`;
+            : searchMode === "hybrid"
+                ? `Hybrid: ${Number(scorePct).toFixed(2)}% • Cosine: ${r.cosine_similarity} • Sim29D: ${r.acoustic_similarity}`
+                : `Cosine: ${r.cosine_similarity} • Euclid 29D: ${r.euclidean_distance_29d}`;
 
         const card = document.createElement("div");
         card.className = "glass-card glass-card-hover rounded-xl p-4 border border-slate-800 space-y-3";

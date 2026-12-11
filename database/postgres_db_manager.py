@@ -226,6 +226,49 @@ class PostgresDatabaseManager:
 
         return [dict(r) for r in results]
 
+    def search_combined(self, query_z29, feature_names, query_emb, alpha=0.7, f0_min=None, f0_max=None, k=5):
+        """
+        Tìm kiếm kết hợp (Hybrid Score Fusion):
+        Chuẩn hóa sim_192 = GREATEST(Cosine_192D, 0) in [0, 1] và sim_29 = 1 / (1 + Euclid_29D) in (0, 1],
+        xếp hạng theo alpha * sim_192 + (1 - alpha) * sim_29.
+        """
+        z_list = [float(x) for x in query_z29]
+        emb_list = [float(x) for x in query_emb]
+        if len(feature_names) != 29 or len(z_list) != 29:
+            raise ValueError("Vector truy vấn 29D không hợp lệ.")
+
+        dist_terms = " + ".join(f"POWER(z.z_{name} - %s, 2)" for name in feature_names)
+        dist_expr = f"SQRT({dist_terms})"
+        where_sql, f0_params = self._build_f0_where(f0_min=f0_min, f0_max=f0_max)
+
+        alpha = float(alpha)
+        beta = 1.0 - alpha
+        cte_sql = f"""
+        WITH scored AS (
+            SELECT a.file_id, a.file_name, a.file_path, a.duration_s, a.voiced_pct,
+                   f.pitch_f0_mean, f.spectral_centroid_mean,
+                   {dist_expr} AS distance_29d,
+                   cosine_similarity_192(e.embedding_array, %s) AS similarity
+            FROM audio_files a
+            JOIN acoustic_features_29d f ON a.file_id = f.file_id
+            JOIN acoustic_features_zscore_29d z ON a.file_id = z.file_id
+            JOIN ecapa_features_192d e ON a.file_id = e.file_id
+            {where_sql}
+        )
+        SELECT *,
+               (%s * GREATEST(similarity, 0.0) + %s * (1.0 / (1.0 + distance_29d))) AS combined_score
+        FROM scored
+        ORDER BY combined_score DESC
+        LIMIT %s;
+        """
+        cte_params = z_list + [emb_list] + f0_params + [alpha, beta, k]
+        with self.get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(cte_sql, tuple(cte_params))
+                results = cur.fetchall()
+
+        return [dict(r) for r in results]
+
     def get_audio_detail(self, file_name_or_id):
         """Lấy toàn bộ thông tin chi tiết một file âm thanh."""
         with self.get_connection() as conn:
