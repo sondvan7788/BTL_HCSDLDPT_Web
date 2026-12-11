@@ -185,6 +185,39 @@ class TestVoiceRetrievalWebApp(unittest.TestCase):
             if uploaded_f0.exists():
                 uploaded_f0.unlink()
 
+        # Kiểm tra tìm kiếm theo chế độ Âm học 29D (Euclid Z-Score)
+        resp_29d = self.client.post(
+            "/api/search",
+            data={
+                "file": (io.BytesIO(audio_bytes), self.sample_wav.name),
+                "top_k": "5",
+                "search_mode": "acoustic_29d",
+            },
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(resp_29d.status_code, 200)
+        payload_29d = resp_29d.get_json()
+        self.assertTrue(payload_29d["success"])
+        self.assertEqual(payload_29d["data"]["search_mode"], "acoustic_29d")
+        res_29d = payload_29d["data"]["top_results"]
+        self.assertEqual(len(res_29d), 5)
+        self.assertEqual(res_29d[0]["file_name"], "common_voice_en_10208830.wav")
+        self.assertLess(res_29d[0]["euclidean_distance_29d"], 0.1)
+        dists = [r["euclidean_distance_29d"] for r in res_29d]
+        self.assertEqual(dists, sorted(dists))
+        url_29d = payload_29d["data"]["query_info"].get("audio_url", "")
+        if url_29d.startswith("/api/audio/upload/"):
+            up_29d = web_app.UPLOAD_DIR / url_29d.rsplit("/", 1)[-1]
+            if up_29d.exists():
+                up_29d.unlink()
+
+        resp_bad_mode = self.client.post(
+            "/api/search",
+            data={"file": (io.BytesIO(audio_bytes), self.sample_wav.name), "search_mode": "invalid"},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(resp_bad_mode.status_code, 400)
+
         # Kiểm tra F0 khớp với features5.xlsx (~213.0 Hz thay vì 215.98 Hz cũ)
         self.assertAlmostEqual(results[0]["pitch_f0_mean"], 213.0, delta=0.5)
 

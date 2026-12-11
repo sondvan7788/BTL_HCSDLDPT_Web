@@ -36,7 +36,7 @@ class VoiceSearchEngine:
         self.feature_names, self.mu, self.sigma = self.db.get_scaler_params()
         print("-> VoiceSearchEngine đã sẵn sàng phục vụ tìm kiếm!")
 
-    def search(self, query_audio_path, top_k=5, f0_filter=None):
+    def search(self, query_audio_path, top_k=5, f0_filter=None, search_mode="ecapa_192d"):
         """
         Thực hiện tìm kiếm Top-K giọng nói tương đồng nhất cho 1 file audio truy vấn.
         
@@ -73,11 +73,20 @@ class VoiceSearchEngine:
         emb_192d = extract_res["emb_192d"]
 
         # ====================================================================
-        # BƯỚC 3 (PHA 1): TÌM KIẾM & XẾP HẠNG SINH TRẮC HỌC SÂU TRÊN POSTGRESQL
+        # BƯỚC 3 (PHA 1): TÌM KIẾM & XẾP HẠNG TRÊN POSTGRESQL
         # ====================================================================
         t_sql_start = time.time()
-        if f0_filter is not None:
-            f0_min, f0_max = f0_filter
+        f0_min, f0_max = f0_filter if f0_filter is not None else (None, None)
+        if search_mode == "acoustic_29d":
+            candidates = self.db.search_29d_euclid(
+                z_29d,
+                self.feature_names,
+                query_emb=emb_192d,
+                f0_min=f0_min,
+                f0_max=f0_max,
+                k=top_k,
+            )
+        elif f0_filter is not None:
             candidates = self.db.search_hybrid(emb_192d, f0_min=f0_min, f0_max=f0_max, k=top_k)
         else:
             candidates = self.db.search_top_k(emb_192d, k=top_k)
@@ -107,14 +116,24 @@ class VoiceSearchEngine:
 
                     # Phân tích mức độ tương đồng
                     cos_sim = float(cand["similarity"])
-                    if cos_sim >= 0.999:
-                        explanation = "Trùng khớp danh tính tuyệt đối (Chính tệp âm thanh gốc)."
-                    elif cos_sim >= 0.70:
-                        explanation = f"Độ tương đồng sinh trắc học rất cao. Cao độ F0 lệch {abs(delta_f0):.1f} Hz."
-                    elif cos_sim >= 0.60:
-                        explanation = f"Tương đồng âm sắc tốt. Cao độ F0 lệch {abs(delta_f0):.1f} Hz, trọng tâm phổ lệch {abs(delta_centroid):.1f} Hz."
+                    if search_mode == "acoustic_29d":
+                        primary_pct = round(sim_acoustic * 100.0, 2)
+                        if d_euclid < 0.05:
+                            explanation = "Trùng khớp đặc trưng 29D tuyệt đối (Chính tệp âm thanh gốc)."
+                        elif sim_acoustic >= 0.35:
+                            explanation = f"Tương đồng âm học 29D cao (Euclid: {d_euclid:.3f}). Cao độ F0 lệch {abs(delta_f0):.1f} Hz."
+                        else:
+                            explanation = f"Khoảng cách Euclid 29D: {d_euclid:.3f}. Cao độ F0 lệch {abs(delta_f0):.1f} Hz, Centroid lệch {abs(delta_centroid):.1f} Hz."
                     else:
-                        explanation = f"Độ tương đồng mức trung bình khá (dải F0 tương thích)."
+                        primary_pct = round(cos_sim * 100.0, 2)
+                        if cos_sim >= 0.999:
+                            explanation = "Trùng khớp danh tính tuyệt đối (Chính tệp âm thanh gốc)."
+                        elif cos_sim >= 0.70:
+                            explanation = f"Độ tương đồng sinh trắc học rất cao. Cao độ F0 lệch {abs(delta_f0):.1f} Hz."
+                        elif cos_sim >= 0.60:
+                            explanation = f"Tương đồng âm sắc tốt. Cao độ F0 lệch {abs(delta_f0):.1f} Hz, trọng tâm phổ lệch {abs(delta_centroid):.1f} Hz."
+                        else:
+                            explanation = f"Độ tương đồng mức trung bình khá (dải F0 tương thích)."
 
                     top_results.append({
                         "rank": rank,
@@ -124,7 +143,7 @@ class VoiceSearchEngine:
                         "duration_s": round(cand["duration_s"], 2),
                         "voiced_pct": round(cand["voiced_pct"], 2),
                         "cosine_similarity": round(cos_sim, 4),
-                        "similarity_score_pct": round(cos_sim * 100.0, 2),
+                        "similarity_score_pct": primary_pct,
                         "euclidean_distance_29d": round(d_euclid, 4),
                         "acoustic_similarity": round(sim_acoustic, 4),
                         "pitch_f0_mean": round(cand["pitch_f0_mean"], 1),
@@ -137,6 +156,7 @@ class VoiceSearchEngine:
         t_total = (time.time() - t_total_start) * 1000  # ms
 
         return {
+            "search_mode": search_mode,
             "query_info": {
                 "file_name": query_path.name,
                 "duration_s": round(query_meta["duration_s"], 2),

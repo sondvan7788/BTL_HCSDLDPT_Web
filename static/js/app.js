@@ -110,6 +110,9 @@ async function executeSearch() {
     const topK = document.getElementById("param-top-k").value;
     formData.append("top_k", topK);
 
+    const searchModeEl = document.getElementById("param-search-mode");
+    if (searchModeEl) formData.append("search_mode", searchModeEl.value);
+
     const f0Min = document.getElementById("param-f0-min").value;
     const f0Max = document.getElementById("param-f0-max").value;
     if (f0Min) formData.append("f0_min", f0Min);
@@ -148,6 +151,14 @@ function renderSearchResults(data) {
     const q = data.query_info;
     const lat = data.latency;
     const results = data.top_results;
+    const searchMode = data.search_mode || "ecapa_192d";
+
+    const subtitleEl = document.getElementById("res-ranking-subtitle");
+    if (subtitleEl) {
+        subtitleEl.textContent = searchMode === "acoustic_29d"
+            ? "Xếp hạng tăng dần theo Euclid (29D Z-Score)"
+            : "Xếp hạng giảm dần theo Cosine (192D)";
+    }
 
     const queryF0 = q.f0_mean ?? q.pitch_f0_mean ?? "-";
     const queryCentroid = q.spectral_centroid ?? q.spectral_centroid_mean ?? "-";
@@ -183,9 +194,15 @@ function renderSearchResults(data) {
             rankIcon = `<span class="font-bold">#3</span>`;
         }
 
-        const simPercent = Math.min(100, Math.max(0, r.cosine_similarity * 100)).toFixed(1);
+        const scorePct = r.similarity_score_pct ?? Math.min(100, Math.max(0, r.cosine_similarity * 100));
+        const simPercent = Math.min(100, Math.max(0, scorePct)).toFixed(1);
         let barColor = "from-emerald-500 to-teal-400";
-        if (r.cosine_similarity < 0.6) barColor = "from-amber-500 to-yellow-400";
+        if ((searchMode === "acoustic_29d" && r.acoustic_similarity < 0.35) || (searchMode !== "acoustic_29d" && r.cosine_similarity < 0.6)) {
+            barColor = "from-amber-500 to-yellow-400";
+        }
+        const metricText = searchMode === "acoustic_29d"
+            ? `Euclid 29D: ${r.euclidean_distance_29d} • Cosine: ${r.cosine_similarity}`
+            : `Cosine: ${r.cosine_similarity} • Euclid 29D: ${r.euclidean_distance_29d}`;
 
         const card = document.createElement("div");
         card.className = "glass-card glass-card-hover rounded-xl p-4 border border-slate-800 space-y-3";
@@ -203,8 +220,8 @@ function renderSearchResults(data) {
                     </div>
                 </div>
                 <div class="text-right">
-                    <div class="text-sm font-extrabold text-emerald-400 font-mono">${(r.cosine_similarity * 100).toFixed(2)}%</div>
-                    <div class="text-[10px] text-slate-400">Cosine Sim: ${r.cosine_similarity}</div>
+                    <div class="text-sm font-extrabold text-emerald-400 font-mono">${Number(scorePct).toFixed(2)}%</div>
+                    <div class="text-[10px] text-slate-400">${metricText}</div>
                 </div>
             </div>
 

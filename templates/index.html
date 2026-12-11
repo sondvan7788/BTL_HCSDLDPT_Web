@@ -110,6 +110,14 @@
 
                         <!-- Advanced Search Parameters -->
                         <div class="pt-2 border-t border-slate-800/80 space-y-3">
+                            <div class="flex items-center justify-between gap-2">
+                                <label for="param-search-mode" class="text-xs font-semibold text-slate-300">Phương pháp xếp hạng:</label>
+                                <select id="param-search-mode" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-200 focus:outline-none focus:border-indigo-500">
+                                    <option value="ecapa_192d" selected>ECAPA-TDNN 192D (Cosine)</option>
+                                    <option value="acoustic_29d">Âm học 29D (Euclid Z-Score)</option>
+                                </select>
+                            </div>
+
                             <div class="flex items-center justify-between">
                                 <label class="text-xs font-semibold text-slate-300">Số lượng kết quả (Top K):</label>
                                 <select id="param-top-k" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-200 focus:outline-none focus:border-indigo-500">
@@ -222,7 +230,7 @@
                                     <i class="fa-solid fa-trophy text-amber-400"></i>
                                     <span>Top 5 Giọng Nói Tương Đồng Nhất (PostgreSQL Engine)</span>
                                 </h3>
-                                <span class="text-xs text-slate-400">Xếp hạng giảm dần theo Cosine</span>
+                                <span id="res-ranking-subtitle" class="text-xs text-slate-400">Xếp hạng giảm dần theo Cosine</span>
                             </div>
 
                             <div id="top-results-container" class="space-y-3">
@@ -277,7 +285,7 @@
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                         <h2 class="text-base font-bold text-white">Kho Dữ Liệu <span id="explorer-heading-count">1,000</span> Giọng Nói Phụ Nữ (PostgreSQL)</h2>
-                        <p class="text-xs text-slate-400">Quản trị toàn vẹn trên database <code class="text-indigo-300">voice_multimedia_db</code></p>
+
                     </div>
                     <div class="flex items-center space-x-2">
                         <div class="relative">

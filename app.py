@@ -116,6 +116,10 @@ def search_audio():
     """
     try:
         top_k = int(request.form.get("top_k", 5))
+        search_mode = (request.form.get("search_mode") or "ecapa_192d").strip()
+        if search_mode not in ("ecapa_192d", "acoustic_29d"):
+            return jsonify({"success": False, "error": f"Chế độ tìm kiếm không hợp lệ: {search_mode}"}), 400
+
         f0_min_raw = (request.form.get("f0_min") or "").strip()
         f0_max_raw = (request.form.get("f0_max") or "").strip()
         f0_filter = None
@@ -136,7 +140,12 @@ def search_audio():
         query_audio_url = f"/api/audio/upload/{unique_name}"
 
         # Thực thi tìm kiếm bằng VoiceSearchEngine
-        search_result = search_engine.search(temp_audio_path, top_k=top_k, f0_filter=f0_filter)
+        search_result = search_engine.search(
+            temp_audio_path,
+            top_k=top_k,
+            f0_filter=f0_filter,
+            search_mode=search_mode,
+        )
         
         # Bổ sung link nghe âm thanh cho query và kết quả
         search_result["query_info"]["audio_url"] = query_audio_url
